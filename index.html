@@ -1826,6 +1826,10 @@ function cleanPostText(text) {
   // emoji; one slipping in reads off. Covers the main emoji/symbol blocks plus
   // variation selectors and zero-width joiners, then tidies the leftover space.
   text = text.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{1F1E6}-\u{1F1FF}\u{FE00}-\u{FE0F}\u{200D}]/gu, "");
+  // Strip invisible formatting characters that render as a blank box or nothing
+  // and corrupt a word (combining grapheme joiner, zero-width spaces, soft hyphen,
+  // word joiner, BOM). One slipped a post out as "member ͏ logging into an app".
+  text = text.replace(/[­͏​‌‎‏⁠﻿]/g, "").replace(/ {2,}/g, " ");
   // Arrows and guillemets slip past the emoji strip above (which starts at U+2600):
   // the arrows block is U+2190-21FF. Catch "→ sps-fitness.co.uk" and similar.
   text = text.replace(/[←-⇿«»▶◀]\s*/g, "");
@@ -2059,6 +2063,7 @@ function validatePost(text, short, publishMonth, postType) {
     if (/\bis what (?:this|that|it) is\b/i.test(body)) garbled = true;
     if (/\b(?:this|that|it) is (?:someone|something)\s*[.!?]?\s*$/i.test(body.trim())) garbled = true;
     if (/(?:^|[.!?]\s)(?:and|but|or|the|an?|to|of|with|for|from|into|because|which|that is what)\s*[.!?]?\s*$/i.test(body.trim())) garbled = true;
+    if (/[­͏​-‏⁠﻿]/.test(body)) garbled = true;   // leftover invisible character
     if (garbled) warnings.push("Garbled text");
   })();
   // Generic SPS sales boilerplate — the interchangeable reassurance filler that
@@ -2395,8 +2400,19 @@ function validatePost(text, short, publishMonth, postType) {
       /\bfit(?:ting)? back into (?:your |the )?(?:jeans|clothes|dress)\b|\binto your old (?:jeans|clothes)\b/i.test(body) ||
       /\bmake (?:yourself|your body) smaller\b|\btaking up less space\b/i.test(body) ||
       /\bnumber on (?:the|a) scales?\b|\bbingo wings\b/i.test(body) ||
-      ((/\blose weight\b|\bweight loss\b|\bshift (?:a|half a) stone\b|\bdrop a stone\b|\bcarrying (?:extra|the) weight\b|\bmanage(?:s|d)? (?:your |their )?weight\b|\bshift (?:the |your )?(?:belly|fat|weight)\b/i.test(body)) && !_debunk))
+      ((/\blose weight\b|\bweight loss\b|\bshift (?:a|half a) stone\b|\bdrop a stone\b|\bcarrying (?:extra|the) weight\b|\bmanage(?:s|d)? (?:your |their )?weight\b|\bshift (?:the |your )?(?:belly|fat|weight)\b|\bget(?:ting)? lean(?:er)?\b|\blean(?:er)? (?:thighs|legs|stomach|belly|body|look|physique)\b/i.test(body)) && !_debunk))
     warnings.push("Aesthetic framing");
+  // Metabolic / energy-at-rest mechanism claim. SYS_BASE bans "energy burned at
+  // rest" and metabolic mechanisms, but the model keeps slipping in lines like
+  // "muscle at rest uses more energy than fat" and "changes how your body uses
+  // energy all day". Practical energy talk ("steadier energy through the day")
+  // has no uses/burns verb and is left alone.
+  if (/\bhow (?:your|the) body uses energy\b/i.test(body) ||
+      /\b(?:uses?|burns?|using|burning) (?:more |less )?(?:energy|calories)\b[^.!?]*\b(?:at rest|resting|all day|around the clock|even when|while you (?:rest|sit|sleep))\b/i.test(body) ||
+      /\bmuscle(?:\s+(?:at rest|tissue))?\s+(?:uses?|burns?)\b/i.test(body) ||
+      /\b(?:more|less) energy than fat\b/i.test(body) ||
+      /\bmuscle burns (?:more )?(?:energy|calories|fat)\b/i.test(body))
+    warnings.push("Metabolic claim");
 
   // 5. Named person — the absolute rule. A capitalised first name used as a
   //    subject: "Lee knows", "Sarah started", "Dave came in". The location/allow
@@ -2676,10 +2692,15 @@ function validatePost(text, short, publishMonth, postType) {
   (function() {
     var saga = false;
     var timeAgo = /\b(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|eighteen|twenty|a few|a couple of|several|half a dozen)\s+(?:weeks?|months?|years?)\s+(?:earlier|ago|back|before|previously)\b/i;
+    // Also the "X months into training ... she noticed" shape — same fabricated
+    // single-member story, just told forward rather than back.
+    var timeInto = /\b(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|a few|a couple of|several)\s+(?:weeks?|months?|years?)\s+(?:into|in)\b/i;
     var pronoun = /\b(?:she|he|her|his|him)\b/i;
     var inability = /\b(?:could ?n'?t|could not|could nt|was unable to|were unable to|used to|struggled to|couldn'?t even|wasn'?t able to|had never|couldn'?t manage)\b/i;
-    if (timeAgo.test(body) && pronoun.test(body) && inability.test(body)) saga = true;
-    var narr = body.match(/(?:^|[.!?]["'”’)\]]?\s+)(?:She|He)\s+(?:walked|came|turned|arrived|texted|messaged|replied|lifted|carried|threw|drove|stood|went|started|stopped|cried|smiled|picked|grabbed|loaded|finished|paused|looked|put|pushed|pulled|got|took|left|signed|booked|returned|did not|didn'?t|did|nodded|shrugged|laughed)\b/g) || [];
+    // A personal change/realisation verb is the other half of the saga arc.
+    var changed = /\b(?:thought|felt|realised|realized|noticed|decided|assumed|worried|wondered|figured|expected|believed|discovered)\b/i;
+    if ((timeAgo.test(body) || timeInto.test(body)) && pronoun.test(body) && (inability.test(body) || changed.test(body))) saga = true;
+    var narr = body.match(/(?:^|[.!?]["'”’)\]]?\s+)(?:She|He)\s+(?:walked|came|turned|arrived|texted|messaged|replied|lifted|carried|threw|drove|stood|went|started|stopped|cried|smiled|picked|grabbed|loaded|finished|paused|looked|put|pushed|pulled|got|took|left|signed|booked|returned|did not|didn'?t|did|nodded|shrugged|laughed|thought|felt|realised|realized|noticed|decided|assumed|worried|wondered|figured|expected|believed|admitted|mentioned|described)\b/g) || [];
     if (narr.length >= 2) saga = true;
     if (saga) warnings.push("Fabricated member saga");
   })();
@@ -2876,6 +2897,7 @@ var BLOCKING_WARNINGS = [
   "Invented premises or competitor detail",
   "Invented member backstory",
   "Fabricated member saga",
+  "Metabolic claim",
   "Session length",
   "Wrong terminology"
 ];
@@ -4949,7 +4971,7 @@ function topicRepeat(text) {
   for (var i = recent.length - 1; i >= 0; i--) {
     var shared = _sharedTopicCount(sig, recent[i].topics);
     var frac = shared / Math.min(sig.length, recent[i].topics.length);
-    if (shared >= 5 && frac >= 0.45) return recent[i].topics.slice(0, 5).join(", ");
+    if (shared >= 5 && frac >= 0.40) return recent[i].topics.slice(0, 5).join(", ");
   }
   return null;
 }
