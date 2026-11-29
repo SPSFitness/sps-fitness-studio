@@ -2043,6 +2043,22 @@ function validatePost(text, short, publishMonth, postType) {
       // street-type word); a street with a number/comma is caught by the clauses above.
       /\b[A-Z][a-z]{2,}\s+(?:Lane|Road|Street|Avenue|Close|Way|Drive|Court|Place|Crescent|Grove|Row|Terrace)\b/.test(body))
     warnings.push("Address or postcode");
+  // Payment or booking terms. SYS_BASE bans describing how payment or booking
+  // works — subscriptions, automatic payments, direct debit, cancellation notice,
+  // booking into any session, rolling or no contract. A lead post may discuss
+  // value, but never the mechanics of being charged or booking.
+  if (/\b(?:automatic payments?|auto[- ]?renew(?:al|s)?|direct debit|standing order|rolling (?:contract|membership)|no (?:contract|subscription)|subscription (?:that )?(?:starts|begins)|signed up for something|being signed up|tie(?:d)? (?:you )?in|locked in(?:to)? a contract|cancel any ?time|notice period|minimum term)\b/i.test(body) ||
+      /\bcancel (?:up to )?(?:\d+|a few|twenty-four|forty-eight)\s*(?:hours?|days?)\s*(?:before|notice|in advance)\b/i.test(body) ||
+      /\bbook into any session (?:that )?(?:suits|you (?:like|want))\b/i.test(body))
+    warnings.push("Payment or booking terms");
+  // Invented member geography. SYS_BASE: do not claim where members live, work or
+  // travel from, or that they drive past other gyms. "Lives ten minutes away",
+  // "works down the road", "drives past other gyms" are all fabricated facts.
+  if (/\b(?:lives?|living|works?|working|based|travels?|travelling|drives?|driving|commutes?|comes?|coming)\s+(?:just |about |a few |around |roughly )?(?:\d+|ten|five|fifteen|twenty|twenty-five|thirty|two|three|four)\s*(?:minutes?|mins?|miles?)\s*(?:away|up the road|down the road|from|out)\b/i.test(body) ||
+      /\b(?:just |right )?(?:down|up) the road\b/i.test(body) ||
+      /\b(?:lives?|just) (?:round|around) the corner\b/i.test(body) ||
+      /\b(?:drive|drives|driving|travel|travels|travelling|come|comes|coming|get)\s+past\s+(?:other|another|the|two|three|\d+)\b[^.!?]*\bgym/i.test(body))
+    warnings.push("Invented geography");
   if (/\b[A-Z]{3,}\b/.test(body.replace(/\bSPS\b|\bNHS\b|\bCOVID\b/g, ""))) warnings.push("Block capitals");
   if (/\b(?:carry|carrying|lift|lifting|bring|bringing|haul|hauling|pick(?:ing)?\s+up|grab(?:bing)?|get(?:ting)?)\s+(?:the\s+|all\s+the\s+|your\s+|their\s+)?(?:shopping|groceries)\b/i.test(body) ||
       /\bshopping bags?\b/i.test(body) ||            // the explicit banned cliche, any verb or none
@@ -2209,7 +2225,10 @@ function validatePost(text, short, publishMonth, postType) {
   // training", "small group strength and conditioning", "small group personal
   // training") — not "small group sessions" or "a small group", which correctly
   // describe the format. Bootcamp/classes are always wrong as the label.
-  if (/\bsmall group (?:training|strength|conditioning|fitness|coaching|personal training)\b/i.test(body) ||
+  // SYS_BASE bans "small group ANYTHING" — the offering is always "group personal
+  // training". Catch bare "small group(s)" too, not only "small group training",
+  // since "coached in small groups" slipped an export.
+  if (/\bsmall groups?\b/i.test(body) ||
       /\b(?:bootcamp|boot camp|fitness class(?:es)?|group class(?:es)?)\b/i.test(body))
     warnings.push("Wrong terminology");
   // Generic sales pivot: a post that starts with a specific person then swings
@@ -2899,7 +2918,9 @@ var BLOCKING_WARNINGS = [
   "Fabricated member saga",
   "Metabolic claim",
   "Session length",
-  "Wrong terminology"
+  "Wrong terminology",
+  "Payment or booking terms",
+  "Invented geography"
 ];
 
 // The month a queued post publishes in, for the month check.
@@ -3001,6 +3022,55 @@ function recordOpening(text) {
 var _editorEnabled = true;
 var _editorBatchContext = [];   // opening lines of posts already accepted this batch
 
+// ── MESSAGE-LEVEL CAP ──────────────────────────────────────────────────────
+// Keyword topic-memory cannot tell that two posts making the SAME point in
+// different words (the sweat myth twice, six "the coach adjusts your weight"
+// posts) are duplicates. This classifies each finished post into a high-level
+// MESSAGE bucket by meaning, and caps how many posts per batch may share one.
+// A post over the cap is sent back for a genuinely different point (capped to
+// one retry, off during auto-fix). Posts that match no bucket are never capped.
+var _msgBucketCounts = {};
+var MESSAGE_CAP = 2;
+var MSG_LABELS = {
+  "intensity-myth": "sweating or going flat out meaning a session worked",
+  "cardio-vs-strength": "cardio versus strength for getting fitter or leaner",
+  "coach-adjusts": "the coach watching and adjusting or swapping your weight mid-session",
+  "keep-up": "worrying whether you will keep up or be the only one struggling",
+  "everyday-capability": "strength quietly showing up in everyday movements",
+  "local-vs-chain": "being local and independent versus a chain gym",
+  "no-pressure-contact": "no sales calls, you just message us",
+  "start-unfit": "you do not need to be fit before you start",
+  "bulky-myth": "lifting will not make you bulky",
+  "too-old": "you are not too old to get stronger",
+  "coming-back": "coming back after years off and muscle memory",
+  "stress-headspace": "training as a release for stress and a clearer head",
+  "community": "the people, the friendships, the time that is yours",
+  "progressive-training": "the programme changing and progressing each session"
+};
+var _MSG_PATTERNS = [
+  ["intensity-myth", /\bdripping\b|soaking through|\bgasping\b|\bdrenched\b|flat out|break(?:ing)? a sweat|how (?:wet|hard).{0,20}(?:clothes|shirt|sweat)|high intensity|unless you(?:'re| are) (?:flat out|gasping|dripping)/i],
+  ["cardio-vs-strength", /\bcardio\b|\btreadmill\b|\bspin class/i],
+  ["coach-adjusts", /(?:coach|they)\s+(?:watch|watches|sees|see|adjust|adjusts|swap|swaps|change|changes|load|loads|read|reads|correct|corrects)|weight (?:gets|the coach) (?:changed|hands|handed)|swap(?:s|ped)?\s+(?:the|your|their)?\s*(?:kettlebell|dumbbell|implement|barbell|weight|box)|before you (?:ask|have to ask|even ask)|watches (?:every|your) (?:rep|form)|blind spots|the weight the coach/i],
+  ["keep-up", /keep up|the only one|fittest (?:person|one)?[^.!?]{0,15}(?:room|here)|be the (?:least|most) fit|everyone[^.!?]{0,20}fitter|breathing (?:hard|this hard)|match (?:someone|anyone|the person)|your own (?:weight|pace|level)/i],
+  ["everyday-capability", /stop bracing|without bracing|stop thinking about how you move|get(?:ting)? (?:up|off) the floor|tie (?:your|my) shoe|bend down without|your body (?:just )?(?:works|handles)|does not announce itself|not (?:a photo|the mirror|just the mirror)|internal negotiation|without (?:having to )?think(?:ing)? about/i],
+  ["local-vs-chain", /chain gym|commercial gym|membership number|knows your name|head office|customer service|branded (?:box|app)|part of (?:it|the town)|happens to be in halesowen/i],
+  ["no-pressure-contact", /sales call|schedule a call|we do not do them|no pitch|no script|no one (?:ringing|selling)|close a deal|you message,? we (?:answer|reply|tell)/i],
+  ["start-unfit", /get fit before|fit enough to start|too far gone|nobody shows up ready|you get fit by starting|wait (?:until|till) you(?:'re| are) (?:fitter|fit)|need to be (?:fit|strong) (?:to|before)/i],
+  ["bulky-myth", /\bbulky\b|bulk up|get big|too muscular/i],
+  ["too-old", /too old|past (?:it|fifty|sixty|your)|slow the decline|at any age|stopped responding the way it used/i],
+  ["coming-back", /muscle memory|trained[^.!?]{0,15}years ago|coming back|starting from nothing|haven(?:'t| not) trained in/i],
+  ["stress-headspace", /somewhere to put|clearer head|about to snap|headspace|the weight of it|carry(?:ing)? (?:tension|stress)/i],
+  ["community", /belongs to you|the same faces|friendships|stay for the (?:people|friends)|look(?:s)? out for each other/i],
+  ["progressive-training", /changes every (?:time|session)|never adapts|same (?:pattern|movement)[^.!?]{0,20}(?:stronger|heavier)|floor plan|builds week to week|different (?:movements|every session)/i]
+];
+function messageBucket(text) {
+  var b = String(text || "");
+  for (var i = 0; i < _MSG_PATTERNS.length; i++) {
+    if (_MSG_PATTERNS[i][1].test(b)) return _MSG_PATTERNS[i][0];
+  }
+  return "";
+}
+
 function _acceptCleanPost(text, blocked, cb) {
   recordOpening(text);
   _editorBatchContext.push(text);
@@ -3090,6 +3160,18 @@ function generateCleanPost(sys, prompt, short, cb, attempt, meta) {
           meta._topicTries = (meta._topicTries || 0) + 1;
           var tNote = "\n\nThis post covers a theme that has already been published recently (" + tRep + "). Choose a genuinely different subject — a different physical change, a different myth, a different everyday capability, a different objection or insight. Do not re-approach that same theme from a new angle; pick a new theme entirely.";
           generateCleanPost(sys, prompt + tNote, short, cb, attempt + 1, meta); return;
+        }
+      }
+      // Message-level cap: the real fix for same-point repetition. If this batch
+      // already has MESSAGE_CAP posts making the same underlying point (keyword
+      // memory cannot see this), send it back for a different point. One retry,
+      // off during auto-fix.
+      if (_editorEnabled && attempt < 6 && (meta._msgTries || 0) < 1) {
+        var mb = messageBucket(text);
+        if (mb && (_msgBucketCounts[mb] || 0) >= MESSAGE_CAP) {
+          meta._msgTries = (meta._msgTries || 0) + 1;
+          var mNote = "\n\nThis batch already has enough posts making the same point: " + (MSG_LABELS[mb] || mb) + ". Do NOT write another version of that. Make a completely different point this time, a different myth, a different everyday capability, a different objection answered, a different thing the coach does, a different reason it is worth it. The subject must not be about " + (MSG_LABELS[mb] || mb) + ".";
+          generateCleanPost(sys, prompt + mNote, short, cb, attempt + 1, meta); return;
         }
       }
       // Mechanical checks passed. Now the editor pass judges quality — filler,
@@ -4988,6 +5070,10 @@ function addToPostHistory(type, aud, text) {
     date: new Date().toISOString().split("T")[0]
   });
   if (postHistory.length > 250) postHistory = postHistory.slice(-250);   // ~9 batches, was 60 (~2)
+  // Count this post's message bucket so the next posts in the batch can be
+  // capped away from the same point (the message-level cap in generateCleanPost).
+  var _mb = messageBucket(text);
+  if (_mb) _msgBucketCounts[_mb] = (_msgBucketCounts[_mb] || 0) + 1;
   // Always save to localStorage immediately — don't wait for Sheets
   try { localStorage.setItem("sps_post_history", JSON.stringify(postHistory)); } catch(e) {}
   savePostHistory(); // Also try Sheets in background
@@ -5207,7 +5293,7 @@ function doDay() {
   var total = slots.length;
   var plan = buildBatchPlan(total);
   _sessionUsedIds = new Set();
-  _editorBatchContext = [];
+  _editorBatchContext = []; _msgBucketCounts = {};
   _batchOpenings = [];
   document.getElementById("queueList").innerHTML = '<div class="empty"><div style="font-size:42px">&#x2726;</div><p>Generating ' + total + ' post' + (total !== 1 ? "s" : "") + ' for today... <span id="prog1">0</span> of ' + total + ' done.</p></div>';
   var done = 0;
@@ -5261,7 +5347,7 @@ function doWeek() {
   var plan = buildBatchPlan(total);
   requestWakeLock();
   _sessionUsedIds = new Set(); // reset for new batch
-  _editorBatchContext = [];
+  _editorBatchContext = []; _msgBucketCounts = {};
   document.getElementById("queueList").innerHTML = '<div class="empty"><div style="font-size:42px">&#x2726;</div><p>Generating ' + total + ' posts across 7 days... <span id="prog7">0</span> of ' + total + ' done.</p></div>';
   var done = 0, _slotErr = 0;
   var i = 0;
@@ -6288,7 +6374,7 @@ function do10Days() {
   var days = 10;
   var total = days * slots.length;
   _sessionUsedIds = new Set();
-  _editorBatchContext = [];
+  _editorBatchContext = []; _msgBucketCounts = {};
   var plan = buildBatchPlan(total);
   document.getElementById("queueList").innerHTML = '<div class="empty"><div style="font-size:42px">&#x1F4C5;</div><p>Generating ' + total + ' posts... <span id="prog10">0</span> of ' + total + ' done.</p></div>';
   var done = 0, _slotErr = 0;
@@ -6344,7 +6430,7 @@ function do30Days() {
   showPanel("queue");
 
   _sessionUsedIds = new Set();
-  _editorBatchContext = [];
+  _editorBatchContext = []; _msgBucketCounts = {};
   var PLAN = buildBatchPlan(totalPosts);
 
   var total = PLAN.length;
