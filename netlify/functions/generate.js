@@ -35,8 +35,11 @@ exports.handler = async function(event, context) {
         "anthropic-version": "2023-06-01"
       },
       body: JSON.stringify({
-        model: "claude-sonnet-4-5",
-        max_tokens: 1000,
+        // Model is overridable from the client (body.model) so a future model
+        // retirement can be fixed without redeploying this function. Default is
+        // the current Sonnet; claude-sonnet-4-5 was retired on 2026-11-30.
+        model: body.model || "claude-sonnet-5-5",
+        max_tokens: body.max_tokens || 1000,
         system: body.system,
         messages: body.messages
       })
