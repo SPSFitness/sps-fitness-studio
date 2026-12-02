@@ -182,7 +182,7 @@ exports.handler = async function(event) {
         headers: { "Content-Type": "application/json", "x-api-key": ANTHROPIC_KEY, "anthropic-version": "2023-06-01" },
         signal: claudeCtrl ? claudeCtrl.signal : undefined,
         body: JSON.stringify({
-          model: "claude-sonnet-4-5",
+          model: "claude-sonnet-5-5",   // claude-sonnet-4-5 was retired on 2026-11-30
           max_tokens: 1000,
           system: "You analyse messages from fitness gym leads. Return ONLY valid JSON: { themes: string[], commonQuestions: string[], commonObjections: string[], keyPhrases: string[] }. Be specific to what actually appears in the messages.",
           messages: [{ role: "user", content: "Analyse these gym lead messages:\n\n" + messagesText }]
