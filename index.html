@@ -3967,7 +3967,7 @@ function addImageUrls() {
 function analyseImageByUrl(id, driveFileId, cb) {
   // Never overwrite a tag someone has set by hand.
   for (var _g = 0; _g < imageLibrary.length; _g++) {
-    if (String(imageLibrary[_g].id) === String(id) && imageLibrary[_g].genderLocked) { if (cb) cb(); return; }
+    if (String(imageLibrary[_g].id) === String(id) && imageLibrary[_g].genderLocked) { if (cb) cb(true); return; }
   }
   // Fetch image as base64 via imgproxy then send to Claude for analysis
   var proxyUrl = "https://merry-flan-9e55eb.netlify.app/.netlify/functions/imgproxy?url=" + encodeURIComponent("https://lh3.googleusercontent.com/d/" + driveFileId + "=w1280");
@@ -4002,48 +4002,61 @@ function analyseImageByUrl(id, driveFileId, cb) {
   })
   .then(function(r) { return r.json(); })
   .then(function(d) {
-    var text = d.content ? d.content.map(function(b) { return b.text || ""; }).join("") : "";
+    var ok = false, reason = "";
     try {
+      // The tagging endpoint (generate) may hand back an error or an empty body
+      // instead of Claude's content. Treat those as failures, do NOT fake success.
+      if (d && d.error) throw new Error("service error: " + (typeof d.error === "string" ? d.error : JSON.stringify(d.error)));
+      var text = d && d.content ? d.content.map(function(b) { return b.text || ""; }).join("") : "";
+      if (!text) throw new Error("empty response from tagging service");
       var clean = text.replace(/```json|```/g, "").trim();
       var parsed = JSON.parse(clean);
       for (var i = 0; i < imageLibrary.length; i++) {
         if (String(imageLibrary[i].id) === String(id)) {
           imageLibrary[i].tags = parsed.tags || [];
-          imageLibrary[i].bestFor = parsed.bestFor || "any";
-          imageLibrary[i].gender = parsed.gender || "none";
+          // Respect manual overrides — a category or gender set by hand (the chips
+          // in the library) must survive a re-analyse, not be wiped by the AI.
+          if (!imageLibrary[i].bestForLocked) imageLibrary[i].bestFor = parsed.bestFor || "any";
+          if (!imageLibrary[i].genderLocked) imageLibrary[i].gender = parsed.gender || "none";
           imageLibrary[i].exercise = parsed.exercise || "none";
           imageLibrary[i].personDesc = parsed.personDesc || "none";
           imageLibrary[i].observation = parsed.observation || "";
           imageLibrary[i].tagString = (parsed.tags || []).join(", ") + (parsed.exercise && parsed.exercise !== "none" ? " | " + parsed.exercise : "") + (parsed.gender && parsed.gender !== "none" ? " | " + parsed.gender : "");
+          imageLibrary[i].tagError = "";
           imageLibrary[i].analyzing = false;
-          // Diagnostic: log what the AI saw so a wrong gender can be traced. If a
-          // clearly-female photo logs gender:men with man/beard tags, the AI got
-          // the wrong image. If the tags describe a woman but gender says men,
-          // the model contradicted itself.
-          console.log("TAGGED", imageLibrary[i].filename || id, "=> gender:", parsed.gender, "| saw:", parsed.observation || "", "| tags:", (parsed.tags||[]).join(", "));
+          console.log("TAGGED", imageLibrary[i].filename || id, "=> category:", parsed.bestFor, "| gender:", parsed.gender, "| saw:", parsed.observation || "");
           break;
         }
       }
+      ok = true;
     } catch(e) {
-      for (var i = 0; i < imageLibrary.length; i++) {
-        if (imageLibrary[i].id === id) {
-          imageLibrary[i].tagString = "tagged";
-          imageLibrary[i].analyzing = false;
+      // Real failure: record it, show it, and log the actual server response so the
+      // cause is visible instead of the photo silently staying on "any".
+      reason = (e && e.message) ? e.message : "could not read tags";
+      for (var j = 0; j < imageLibrary.length; j++) {
+        if (imageLibrary[j].id === id) {
+          imageLibrary[j].tagError = reason;
+          imageLibrary[j].tagString = "tag failed";
+          imageLibrary[j].analyzing = false;
           break;
         }
       }
+      console.warn("TAG FAILED", id, reason, d);
     }
-    cb();
+    cb(ok, reason);
   })
-  .catch(function() {
+  .catch(function(err) {
+    var reason = (err && err.message) ? err.message : "network error reaching tagging service";
     for (var i = 0; i < imageLibrary.length; i++) {
       if (imageLibrary[i].id === id) {
-        imageLibrary[i].tagString = "tagged";
+        imageLibrary[i].tagError = reason;
+        imageLibrary[i].tagString = "tag failed";
         imageLibrary[i].analyzing = false;
         break;
       }
     }
-    cb();
+    console.warn("TAG FAILED (fetch)", id, reason);
+    cb(false, reason);
   });
 }
 
@@ -4137,19 +4150,26 @@ function reanalyseAllPhotos() {
       "\n\nThis re-runs the AI on each one and takes a minute or two.")) return;
   targets.forEach(function(img){ img.analyzing = true; });
   renderImgLibrary();
-  var done = 0, inFlight = 0, idx = 0, CONC = 3;
+  var done = 0, failed = 0, inFlight = 0, idx = 0, CONC = 3;
   function pump() {
     while (inFlight < CONC && idx < targets.length) {
       var img = targets[idx++];
       inFlight++;
-      analyseImageByUrl(img.id, img.driveId, function() {
+      analyseImageByUrl(img.id, img.driveId, function(ok) {
         done++; inFlight--;
-        showStatus("imgStatus", "Re-analysing photos... " + done + " of " + targets.length, "info");
+        if (ok === false) failed++;
+        showStatus("imgStatus", "Categorising photos... " + done + " of " + targets.length + (failed ? " (" + failed + " failed)" : ""), "info");
         renderImgLibrary();
         if (done === targets.length) {
           saveImageLibrary();
-          showStatus("imgStatus", "Re-analysed " + targets.length + " photos. Check Photo coverage to see the new split.", "success");
-          setTimeout(function(){ hideStatus("imgStatus"); }, 6000);
+          if (failed === targets.length) {
+            showStatus("imgStatus", "Tagging failed on every photo — the tagging service is not responding. Open the browser console (right-click, Inspect, Console) for the exact reason. Nothing was changed; set categories by hand with the chip in the meantime.", "error");
+          } else if (failed) {
+            showStatus("imgStatus", "Categorised " + (targets.length - failed) + " photos. " + failed + " failed (reason in the console) — set those by hand with the category chip.", "error");
+          } else {
+            showStatus("imgStatus", "Categorised " + targets.length + " photos. Check Photo coverage to see the split.", "success");
+          }
+          setTimeout(function(){ hideStatus("imgStatus"); }, 9000);
         } else {
           pump();
         }
@@ -4177,10 +4197,15 @@ function renderImgLibrary() {
       var videoBadge = img.isVideo ? '<span style="position:absolute;top:4px;left:4px;background:var(--blue);color:#fff;font-size:9px;font-weight:700;padding:2px 6px;border-radius:4px">VIDEO</span>' : '';
       var genderColor = img.gender === "women" ? "#f472b6" : img.gender === "men" ? "#60a5fa" : img.gender === "mixed" ? "#34d399" : "rgba(255,255,255,0.3)";
       var genderLabel = img.gender && img.gender !== "none" ? img.gender : "?";
-      var genderBtn = '<button onclick="cycleGender(' + "'" + String(img.id) + "'" + ')" style="position:absolute;top:4px;right:26px;background:' + genderColor + ';border:none;color:#fff;font-size:9px;font-weight:700;padding:2px 5px;border-radius:4px;cursor:pointer">' + genderLabel + '</button>';
+      var genderBtn = '<button onclick="cycleGender(' + "'" + String(img.id) + "'" + ')" style="position:absolute;top:4px;right:26px;background:' + genderColor + ';border:none;color:#fff;font-size:9px;font-weight:700;padding:2px 5px;border-radius:4px;cursor:pointer" title="Click to change who this photo is for">' + genderLabel + '</button>';
+      // Category chip: click to cycle this photo's category (bestFor). A manual
+      // pick is locked so re-analysing will not overwrite it. Sits top-left, under
+      // the VIDEO badge when there is one.
+      var catTop = img.isVideo ? "24px" : "4px";
+      var catBtn = '<button onclick="cycleCategory(' + "'" + String(img.id) + "'" + ')" style="position:absolute;top:' + catTop + ';left:4px;max-width:72%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:' + (img.bestForLocked ? "var(--blue)" : "rgba(0,0,0,0.6)") + ';border:none;color:#fff;font-size:9px;font-weight:700;padding:2px 5px;border-radius:4px;cursor:pointer" title="Click to change this photo’s category">' + (img.bestFor || "any") + '</button>';
       return '<div class="img-card' + (img.analyzing ? " analyzing" : "") + '" id="imgcard-' + img.id + '">' +
-      mediaEl + videoBadge + genderBtn +
-      '<div class="img-overlay">' + (img.analyzing ? "analysing..." : (img.bestFor || "any") + (img.usedCount ? " | " + img.usedCount + "x" : "")) + '</div>' +
+      mediaEl + videoBadge + genderBtn + catBtn +
+      '<div class="img-overlay">' + (img.analyzing ? "analysing..." : (img.tagError ? "⚠ tag failed" : (img.usedCount ? img.usedCount + "x used" : "tap labels to edit"))) + '</div>' +
       '<button class="img-del" onclick="removeImg(' + "'" + String(img.id) + "'" + ')" title="Remove">&times;</button>' +
       '</div>';
   }).join("");
@@ -4311,6 +4336,22 @@ function schedFromVideo() {
   document.getElementById("outputCard").style.display = "block";
   document.getElementById("postOutput").textContent = t;
   doSchedOpen();
+}
+
+var CATEGORY_ORDER = ["any","motivation","myth","evidence","quickwin","bodyblast","results","behindscenes","faq","seasonal","local"];
+function cycleCategory(id) {
+  for (var i = 0; i < imageLibrary.length; i++) {
+    if (String(imageLibrary[i].id) === String(id)) {
+      var cur = imageLibrary[i].bestFor || "any";
+      var nextIdx = CATEGORY_ORDER.indexOf(cur) === -1 ? 0 : (CATEGORY_ORDER.indexOf(cur) + 1) % CATEGORY_ORDER.length;
+      imageLibrary[i].bestFor = CATEGORY_ORDER[nextIdx];
+      imageLibrary[i].bestForLocked = true;   // a manual category is final; AI won't overwrite
+      imageLibrary[i].analyzing = false;
+      saveImageLibrary();
+      renderImgLibrary();
+      break;
+    }
+  }
 }
 
 function cycleGender(id) {
