@@ -3289,6 +3289,18 @@ function callAPI(sys, prompt, cb) {
       if (d.content[i].text) text += d.content[i].text;
     }
     text = text.split("**").join("").split("*").join("");
+    // The model answered but produced no usable text (empty post). Surface the
+    // stop_reason so we know WHY — "max_tokens" means it ran out of output room,
+    // "refusal" means it declined, a content block with no .text means a shape
+    // this reader does not handle. Without this it silently returns "" and the
+    // whole run stalls with an empty queue.
+    if (!text.trim()) {
+      var sr = d.stop_reason || "unknown";
+      var blockTypes = (d.content || []).map(function(b) { return b.type || "?"; }).join(",");
+      console.error("GENERATE EMPTY: stop_reason=" + sr + " blocks=[" + blockTypes + "]", d);
+      try { showStatus("queueStatus", "The model returned an empty post (stop_reason: " + sr + ", blocks: " + blockTypes + ")." + (sr === "max_tokens" ? " It ran out of output space — raising the limit will fix it." : ""), "error"); } catch (e) {}
+      cb("Error: empty response (stop_reason: " + sr + ", blocks: " + blockTypes + ")"); return;
+    }
     cb(null, text.trim());
   })
   .catch(function(e) {
