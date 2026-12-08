@@ -3073,7 +3073,7 @@ var _MSG_PATTERNS = [
   ["coach-adjusts", /(?:coach|they)\s+(?:watch|watches|sees|see|adjust|adjusts|swap|swaps|change|changes|load|loads|read|reads|correct|corrects)|weight (?:gets|the coach) (?:changed|hands|handed)|swap(?:s|ped)?\s+(?:the|your|their)?\s*(?:kettlebell|dumbbell|implement|barbell|weight|box)|before you (?:ask|have to ask|even ask)|watches (?:every|your) (?:rep|form)|blind spots|the weight the coach/i],
   ["keep-up", /keep up|the only one|fittest (?:person|one)?[^.!?]{0,15}(?:room|here)|be the (?:least|most) fit|everyone[^.!?]{0,20}fitter|breathing (?:hard|this hard)|match (?:someone|anyone|the person)|your own (?:weight|pace|level)/i],
   ["everyday-capability", /stop bracing|without bracing|stop thinking about how you move|get(?:ting)? (?:up|off) the floor|tie (?:your|my) shoe|bend down without|your body (?:just )?(?:works|handles)|does not announce itself|not (?:a photo|the mirror|just the mirror)|internal negotiation|without (?:having to )?think(?:ing)? about/i],
-  ["local-vs-chain", /chain gym|commercial gym|membership number|knows your name|head office|customer service|branded (?:box|app)|part of (?:it|the town)|happens to be in halesowen/i],
+  ["local-vs-chain", /chain gym|commercial gym|membership number|knows your name|head office|customer service|branded (?:box|app)|part of (?:it|the town)|happens to be in halesowen|independent(?:ly run)?(?: gym)?|nobody above us|no(?:body| one) above us|answers? to (?:a )?head office|a branch of|branch of something|belongs to the people|set (?:the|this) gym up|reads? from a script|not a branch of/i],
   ["no-pressure-contact", /no hard sell|no pitch|no script|no pressure to (?:join|start)|low pressure|you message,? we (?:answer|reply|tell)|we (?:reply|answer) (?:your )?message first|a (?:proper )?chat (?:on the phone|before you start)/i],
   ["start-unfit", /get fit before|fit enough to start|too far gone|nobody shows up ready|you get fit by starting|wait (?:until|till) you(?:'re| are) (?:fitter|fit)|need to be (?:fit|strong) (?:to|before)/i],
   ["bulky-myth", /\bbulky\b|bulk up|get big|too muscular/i],
@@ -7083,8 +7083,23 @@ window.addEventListener("DOMContentLoaded", function() {
 // text: the algorithm wants a hook, brevity, and saves. This keeps the opening
 // (the strongest line), trims the middle, keeps a CTA, and moves hashtags into a
 // separated block so the caption itself reads clean.
-function toInstaCaption(fullText, aud) {
+// The engagement prompt and hashtags must match what the reader actually sees,
+// not a stored audience that may have drifted from the written content. If the
+// caption clearly and unambiguously addresses one gender (named 2+ times, the
+// other absent) and that contradicts the stored aud, trust the content.
+function _captionAudience(text, fallbackAud) {
+  var t = String(text || "");
+  var wm = t.match(/\b(?:women|woman|ladies|lady)\b/gi);
+  var mm = t.match(/\b(?:men|man|blokes?|lads?|gents?)\b/gi);
+  var w = wm ? wm.length : 0;
+  var m = mm ? mm.length : 0;
+  if (w >= 2 && m === 0) return "women";
+  if (m >= 2 && w === 0) return "men";
+  return fallbackAud;
+}
+function toInstaCaption(fullText, aud, minimal) {
   if (!fullText) return fullText;
+  aud = _captionAudience(fullText, aud);
   // Strip any trailing hashtag block from the source.
   var lines = fullText.split(/\n+/).map(function(l){ return l.trim(); }).filter(Boolean);
   var bodyLines = lines.filter(function(l){
@@ -7118,10 +7133,12 @@ function toInstaCaption(fullText, aud) {
     }
   }
 
-  // Assemble, avoiding duplication and keeping it tight.
+  // Assemble, avoiding duplication and keeping it tight. In minimal mode (the
+  // export fallback when the full hook+payoff tripped a check) keep only the
+  // hook, so IG can still publish the slot rather than dropping it entirely.
   var parts = [hook];
-  if (bridge && bridge !== hook) parts.push(bridge);
-  if (payoff && payoff !== hook && payoff !== bridge) parts.push(payoff);
+  if (!minimal && bridge && bridge !== hook) parts.push(bridge);
+  if (!minimal && payoff && payoff !== hook && payoff !== bridge) parts.push(payoff);
   // Cap total length so IG does not bury it.
   var caption = parts.join("\n\n");
   if (caption.length > 500) {
@@ -7366,10 +7383,13 @@ function exportCSV(platform, skipAutoFix) {
     var outText = isInsta ? (q.instaText || toInstaCaption(q.text, q.aud)) : q.text;
     // The IG caption is a short hook with no room for a value payoff, so it is
     // held to STRICT rules (not the relaxed fromleads pricing allowance). If the
-    // shortened caption itself breaks a rule, skip it from the IG export — the
-    // full FB post may still be fine, but the bare hook is not.
+    // shortened caption breaks a rule it is usually because a specific line got
+    // pulled in as the payoff, so retry with a hook-only caption before giving
+    // up. Only if even that cannot pass is the slot dropped from IG — so IG keeps
+    // parity with Facebook instead of silently losing a post.
     if (isInsta && blockingWarnings(outText, true, q.approved, monthOfQueueItem(q), "motivation").length) {
-      continue;
+      outText = toInstaCaption(q.text, q.aud, true);
+      if (blockingWarnings(outText, true, q.approved, monthOfQueueItem(q), "motivation").length) continue;
     }
     var fullText = outText.replace(/"/g, '""');
 
