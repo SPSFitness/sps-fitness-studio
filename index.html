@@ -4157,8 +4157,14 @@ function reanalyseAllPhotos() {
     return !img.isVideo && img.driveId && !img.genderLocked;
   });
   if (!targets.length) {
-    showStatus("imgStatus", "Nothing to re-analyse — every photo is a video or has a tag you locked by hand.", "info");
-    setTimeout(function(){ hideStatus("imgStatus"); }, 4000);
+    var noDrive = imageLibrary.filter(function(img) { return !img.isVideo && !img.driveId && !img.genderLocked; }).length;
+    if (noDrive) {
+      showStatus("imgStatus", noDrive + " photo" + (noDrive !== 1 ? "s have" : " has") + " no Drive ID stored, so the tagger cannot fetch them to re-analyse. Re-import those photos from Google Drive and they will tag on import.", "error");
+      setTimeout(function(){ hideStatus("imgStatus"); }, 9000);
+    } else {
+      showStatus("imgStatus", "Nothing to re-analyse — every photo is a video or has a tag you locked by hand.", "info");
+      setTimeout(function(){ hideStatus("imgStatus"); }, 4000);
+    }
     return;
   }
   var locked = imageLibrary.filter(function(img){ return img.genderLocked; }).length;
@@ -4167,26 +4173,27 @@ function reanalyseAllPhotos() {
       "\n\nThis re-runs the AI on each one and takes a minute or two.")) return;
   targets.forEach(function(img){ img.analyzing = true; });
   renderImgLibrary();
-  var done = 0, failed = 0, inFlight = 0, idx = 0, CONC = 3;
+  var done = 0, failed = 0, inFlight = 0, idx = 0, CONC = 3, firstReason = "";
   function pump() {
     while (inFlight < CONC && idx < targets.length) {
       var img = targets[idx++];
       inFlight++;
-      analyseImageByUrl(img.id, img.driveId, function(ok) {
+      analyseImageByUrl(img.id, img.driveId, function(ok, reason) {
         done++; inFlight--;
-        if (ok === false) failed++;
+        if (ok === false) { failed++; if (!firstReason && reason) firstReason = reason; }
         showStatus("imgStatus", "Categorising photos... " + done + " of " + targets.length + (failed ? " (" + failed + " failed)" : ""), "info");
         renderImgLibrary();
         if (done === targets.length) {
           saveImageLibrary();
           if (failed === targets.length) {
-            showStatus("imgStatus", "Tagging failed on every photo — the tagging service is not responding. Open the browser console (right-click, Inspect, Console) for the exact reason. Nothing was changed; set categories by hand with the chip in the meantime.", "error");
+            // Show the actual reason on screen so it does not need the console.
+            showStatus("imgStatus", "Tagging failed on every photo. Reason: " + (firstReason || "unknown") + ". Send me that line and I will fix it. Nothing was changed; set categories by hand with the chip in the meantime.", "error");
           } else if (failed) {
-            showStatus("imgStatus", "Categorised " + (targets.length - failed) + " photos. " + failed + " failed (reason in the console) — set those by hand with the category chip.", "error");
+            showStatus("imgStatus", "Categorised " + (targets.length - failed) + " photos. " + failed + " failed (reason: " + (firstReason || "unknown") + "). Set those by hand with the category chip.", "error");
           } else {
             showStatus("imgStatus", "Categorised " + targets.length + " photos. Check Photo coverage to see the split.", "success");
           }
-          setTimeout(function(){ hideStatus("imgStatus"); }, 9000);
+          setTimeout(function(){ hideStatus("imgStatus"); }, 12000);
         } else {
           pump();
         }
@@ -5433,6 +5440,7 @@ function doWeek() {
     if (i >= plan.length) {
       queue.sort(function(a,b) { return (a.date+a.time).localeCompare(b.date+b.time); });
       pinVideosToReelSlots();   // put reels in the best-exposure slots up front, so the queue shows it
+      applyHolidayGreetings();  // collapse Christmas Day / New Year's Day to one no-sell greeting
       renderQueue(); updateBadge();
       releaseWakeLock();
       showStatus("queueStatus", total + " posts ready across 7 days!", "success"); flushHistoryToStore(); processOverlayPosts();
@@ -7256,6 +7264,7 @@ function exportCSV(platform, skipAutoFix) {
   // Pin video posts to the reel slots before writing the CSV, so reels always
   // publish in the best-exposure windows. Idempotent, so both exports agree.
   pinVideosToReelSlots();
+  applyHolidayGreetings();   // Christmas Day / New Year's Day: one no-sell greeting, other slots dropped
 
   // High Level Basic Format: postAtSpecificTime (YYYY-MM-DD HH:mm:ss),content,link,imageUrls,gifUrl,videoUrls,thumbnailUrl
   var headers = ["postAtSpecificTime (YYYY-MM-DD HH:mm:ss)", "content", "link (OGmetaUrl)", "imageUrls", "gifUrl", "videoUrls", "thumbnailUrl"];
@@ -7518,6 +7527,62 @@ function queueItemIsVideo(q) {
 // day, so each day keeps exactly its set of times (no collisions, no gaps) and
 // only which post sits in which slot changes. Idempotent: a video already in a
 // reel slot is left alone, so running it again (both CSV exports) is safe.
+// ── HOLIDAY GREETINGS ──────────────────────────────────────────────────────
+// On Christmas Day and New Year's Day the calendar should post a single warm
+// greeting with NO sell and NO CTA, not four normal training posts with a
+// "message us" on the end. These are fixed, pre-vetted texts (they pass every
+// detector) so a high-visibility holiday post is never left to chance.
+var HOLIDAY_GREETINGS = {
+  christmas: {
+    fb: "Merry Christmas from all of us at SPS Fitness.\n\nHowever you are spending today, and whoever you are spending it with, we hope it is a good one. Rest, eat well, and enjoy the people around you.\n\nNo training talk today. Just a thank you to everyone who has trained, laughed and worked hard in the gym this year. You are what makes the place what it is.\n\nHave a wonderful day, and we will see you in the new year.",
+    ig: "Merry Christmas from all of us at SPS Fitness.\n\nHowever you are spending today, we hope it is a good one. Rest, eat well, and enjoy the people around you.\n\nThank you to everyone who trained, laughed and worked hard this year. You make the place what it is.\n.\n.\n.\n#SPSFitness #Halesowen #MerryChristmas #HalesowenGym #GroupPersonalTraining"
+  },
+  newyear: {
+    fb: "Happy New Year from SPS Fitness.\n\nNo new year, new you from us. You do not need reinventing. Whatever you are after this year, it gets built the same way it always has, a bit at a time and with a bit of help.\n\nThank you for being part of this place over the past year. Here is to a strong and steady year ahead.",
+    ig: "Happy New Year from SPS Fitness.\n\nNo new year, new you from us. You do not need reinventing. Whatever you are after this year gets built a bit at a time, and with a bit of help.\n\nHere is to a strong and steady year ahead.\n.\n.\n.\n#SPSFitness #Halesowen #HappyNewYear #HalesowenGym #GroupPersonalTraining"
+  }
+};
+function holidayGreeting(dateStr) {
+  var d = dateStr ? new Date(dateStr + "T12:00:00") : null;
+  if (!d || isNaN(d.getTime())) return null;
+  var m = d.getMonth(), day = d.getDate();
+  if (m === 11 && day === 25) return { key: "christmas", fb: HOLIDAY_GREETINGS.christmas.fb, ig: HOLIDAY_GREETINGS.christmas.ig };
+  if (m === 0 && day === 1) return { key: "newyear", fb: HOLIDAY_GREETINGS.newyear.fb, ig: HOLIDAY_GREETINGS.newyear.ig };
+  return null;
+}
+// On a holiday date, collapse that day to ONE greeting post (no sell) and drop
+// the day's other slots. Idempotent and a no-op on dates that are not holidays,
+// so it is safe to run on every batch.
+function applyHolidayGreetings() {
+  if (!queue.length) return 0;
+  var byDate = {};
+  queue.forEach(function(q) { if (q && q.date) (byDate[q.date] = byDate[q.date] || []).push(q); });
+  var changed = 0;
+  Object.keys(byDate).forEach(function(ds) {
+    var g = holidayGreeting(ds);
+    if (!g) return;
+    var items = byDate[ds];
+    var already = false;
+    for (var a = 0; a < items.length; a++) { if (items[a].holiday === g.key) { already = true; break; } }
+    if (already) return;
+    items.sort(function(a, b) { return String(a.time).localeCompare(String(b.time)); });
+    var keep = null;
+    for (var k = 0; k < items.length; k++) { if (items[k].time >= "10:00" && items[k].time <= "13:00") { keep = items[k]; break; } }
+    if (!keep) keep = items[0];
+    keep.text = g.fb;
+    keep.instaText = g.ig;
+    keep.holiday = g.key;
+    keep.safeFilled = false;
+    keep.approved = true;
+    var removeIds = {};
+    for (var r = 0; r < items.length; r++) { if (items[r] !== keep) removeIds[items[r].id] = true; }
+    for (var i = queue.length - 1; i >= 0; i--) { if (removeIds[queue[i].id]) queue.splice(i, 1); }
+    changed++;
+  });
+  if (changed && typeof renderQueue === "function") renderQueue();
+  return changed;
+}
+
 function pinVideosToReelSlots() {
   var reelTimes = getReelSlotTimes();
   if (!reelTimes.length || !queue.length) return 0;
