@@ -3269,7 +3269,21 @@ function callAPI(sys, prompt, cb) {
   })
   .then(function(r) { return r.json(); })
   .then(function(d) {
-    if (d.error) { cb("Error: " + JSON.stringify(d.error)); return; }
+    // Surface the real reason on screen and in the console instead of failing
+    // silently, so a dead model or a bad response is visible at once rather than
+    // looking like the run just stalled with an empty queue.
+    if (d && d.error) {
+      var reason = (typeof d.error === "string") ? d.error : JSON.stringify(d.error);
+      console.error("GENERATE FAILED:", d.error);
+      try { showStatus("queueStatus", "Post generation is failing: " + reason, "error"); } catch (e) {}
+      cb("Error: " + reason); return;
+    }
+    if (!d || !d.content || !d.content.length) {
+      var reason2 = "unexpected response from the generate service: " + JSON.stringify(d).slice(0, 300);
+      console.error("GENERATE FAILED:", d);
+      try { showStatus("queueStatus", "Post generation is failing: " + reason2, "error"); } catch (e) {}
+      cb("Error: " + reason2); return;
+    }
     var text = "";
     for (var i = 0; i < d.content.length; i++) {
       if (d.content[i].text) text += d.content[i].text;
@@ -3277,7 +3291,11 @@ function callAPI(sys, prompt, cb) {
     text = text.split("**").join("").split("*").join("");
     cb(null, text.trim());
   })
-  .catch(function(e) { cb("Network error: " + e.message); });
+  .catch(function(e) {
+    console.error("GENERATE FAILED (network):", e);
+    try { showStatus("queueStatus", "Could not reach the generate service: " + (e && e.message ? e.message : e), "error"); } catch (_e) {}
+    cb("Network error: " + (e && e.message ? e.message : e));
+  });
 }
 
 function swapMatchedImage() {
