@@ -6961,6 +6961,13 @@ function autoAssignPhotos(force) {
     _sessionUsedIds.add(String(pick.id));   // so the next post prefers a different one
     markImageUsed(pick.id);                 // persist usedCount so ranking moves on
     Object.assign(q, mediaFieldsFor(pick));
+    // If this is a text-overlay (infographic) post, the new photo is a RAW image,
+    // but the queue item still carries the old overlay flags. mediaFieldsFor does
+    // not touch them, so without this the post would export the plain photo while
+    // still marked as a finished graphic, and the overlay would never be rebuilt.
+    // Clear the flags so processOverlayPosts() below redraws the headline on the
+    // new photo. Videos never take an overlay.
+    if (q.overlay && !pick.isVideo) { q.mediaIsOverlay = false; q._overlayDone = false; }
     assigned++;
   });
 
@@ -6971,6 +6978,10 @@ function autoAssignPhotos(force) {
   var msg = "Assigned photos to " + assigned + " post" + (assigned !== 1 ? "s" : "") + ".";
   if (skipped.length) msg += "\n\n" + skipped.length + " could not be matched because there are no suitable photos:\n" + skipped.slice(0, 8).join("\n") + (skipped.length > 8 ? "\n..." : "") + "\n\nAdd more photos in the Images tab.";
   alert(msg);
+  // Rebuild the text-overlay graphics for any infographic posts whose photo just
+  // changed, so reassigning does not silently turn them into plain-photo posts.
+  var needOverlay = queue.filter(function(q) { return q.overlay && !q._overlayDone && !q.mediaIsVideo && (q.mediaUrl || q.mediaId); });
+  if (needOverlay.length) processOverlayPosts();
 }
 
 function openPhotoPicker(id) {
