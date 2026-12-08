@@ -39,7 +39,13 @@ exports.handler = async function(event, context) {
         // retirement can be fixed without redeploying this function. Default is
         // the current Sonnet; claude-sonnet-4-5 was retired on 2026-11-30.
         model: body.model || "claude-sonnet-5-5",
-        max_tokens: body.max_tokens || 1000,
+        max_tokens: body.max_tokens || 1500,
+        // claude-sonnet-5-5 runs extended thinking by default, which on the long
+        // post prompt ate the whole token budget and returned an empty post
+        // (stop_reason max_tokens, only a thinking block). These posts do not need
+        // thinking, so turn it off: the model writes the post directly, fast, with
+        // no wasted tokens. The client can re-enable it by sending body.thinking.
+        thinking: body.thinking || { type: "disabled" },
         system: body.system,
         messages: body.messages
       })
