@@ -4571,10 +4571,13 @@ function _pickBestImage(postType, aud) {
 
   // For reels posts prefer videos
   if (postType === "reels") {
-    // Search the whole gender-eligible set, not the narrowed band. Videos are
-    // scarce, so a ranking filter would usually leave none and fall back to a
-    // still — which is how a reels slot ended up with a photo.
-    var vidPool = eligibleAll.filter(function(img) { return img.isVideo; });
+    // Take ANY ready video, not just the gender-eligible ones. Videos are scarce
+    // and mostly tagged "unknown", so filtering them by the post's gender (which
+    // excludes unknown and the opposite sex) usually left an empty pool and the
+    // reel fell back to a still. A video in the reel slot matters far more than a
+    // perfect gender match, so a reel takes any video the library has, reusing one
+    // if need be, rather than publishing a still.
+    var vidPool = ready.filter(function(img) { return img.isVideo; });
     if (vidPool.length) {
       var freshVid = vidPool.filter(function(img) { return !_sessionUsedIds.has(String(img.id)); });
       var vp = freshVid.length ? freshVid : vidPool;
