@@ -45,7 +45,7 @@ exports.handler = async function(event, context) {
         // (stop_reason max_tokens, only a thinking block). These posts do not need
         // thinking, so turn it off: the model writes the post directly, fast, with
         // no wasted tokens. The client can re-enable it by sending body.thinking.
-        thinking: body.thinking || { type: "disabled" },
+        thinking: body.thinking || { type: "between_tools" },
         system: body.system,
         messages: body.messages
       })
