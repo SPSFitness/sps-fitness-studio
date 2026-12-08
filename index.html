@@ -4511,8 +4511,8 @@ function _pickBestImage(postType, aud) {
     var g = img.gender || "none";
     if (aud === "men")   { if (g === "men")   return 0; if (g === "none") return 1; if (g === "mixed") return 2; return 9; }
     if (aud === "women") { if (g === "women") return 0; if (g === "none") return 1; if (g === "mixed") return 2; return 9; }
-    if (g === "unknown") return 9;                         // everyone: anything tagged is fine
     if (g === "mixed" || g === "none") return 0;
+    if (g === "unknown") return 2;   // untagged photo is fine on a GENERAL post, just lowest preference (was excluded, which starved the pool)
     return 1;
   }
   var eligibleAll = ready.filter(function(img) { return genderTier(img) < 9; });
@@ -4609,11 +4609,33 @@ function _pickBestImage(postType, aud) {
 // across the whole library.
 function findBestImage(postType, aud) {
   var img = _pickBestImage(postType, aud);
+  // Never leave a post without a photo. _pickBestImage returns null when the
+  // gender-correct, non-"unknown" pool is exhausted (e.g. lots of untagged photos,
+  // or the matching photos are all used). A blank post looks fine in the app but
+  // exports empty — and on Instagram an empty-media post will not publish at all.
+  // So fall back to the least-used suitable photo rather than returning nothing.
+  if (!img) img = _fallbackAnyImage(aud);
   if (img) {
     _sessionUsedIds.add(String(img.id));
     img.usedCount = (img.usedCount || 0) + 1;   // so ranking moves on to the next photo
   }
   return img;
+}
+
+// Last-resort image pick: any real photo, least-used first, avoiding the opposite
+// gender where we can. A possibly-untagged photo beats a post with no image.
+function _fallbackAnyImage(aud) {
+  var ready = imageLibrary.filter(function(i) { return !i.analyzing && !i.isVideo; });
+  if (!ready.length) return null;
+  var ok = ready.filter(function(i) {
+    var g = i.gender || "none";
+    if (aud === "men") return g !== "women";
+    if (aud === "women") return g !== "men";
+    return true;
+  });
+  var pool = ok.length ? ok : ready;
+  pool.sort(function(a, b) { return (a.usedCount || 0) - (b.usedCount || 0); });
+  return pool[0];
 }
 
 // The queue must carry the resolved media URL, not just a library id. The export
@@ -6954,10 +6976,11 @@ function openPhotoPicker(id) {
 
   var eligible = imageLibrary.filter(function(img) { return !img.analyzing; });
   var g = function(img) { return img.gender || "none"; };
+  // "unknown" = not-yet-tagged, NOT wrong gender. Only a confirmed opposite gender is a mismatch.
   var matching = eligible.filter(function(img) {
-    if (q.aud === "women") return g(img) !== "men" && g(img) !== "unknown";
-    if (q.aud === "men") return g(img) !== "women" && g(img) !== "unknown";
-    return g(img) !== "unknown";
+    if (q.aud === "women") return g(img) !== "men";
+    if (q.aud === "men") return g(img) !== "women";
+    return true;
   });
   var rest = eligible.filter(function(img) { return matching.indexOf(img) === -1; });
 
