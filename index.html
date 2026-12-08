@@ -7357,22 +7357,31 @@ function exportCSV(platform, skipAutoFix) {
     var videoUrl = "";
     var rawUrl = q.mediaUrl || "";
     var isVid = !!q.mediaIsVideo;
-    if (!rawUrl && q.mediaId) {
+    var driveId = q.mediaDriveId || "";
+    // A photo can have a driveId but no hostedUrl. The app still DISPLAYS it (it
+    // builds the preview from the driveId), but the export used to write only the
+    // hostedUrl, so those posts came out blank in the CSV while looking fine in
+    // the app. Pull BOTH the url and the driveId from the library, and below fall
+    // back to the driveId so a post that shows a picture always exports one.
+    if ((!rawUrl || !driveId) && q.mediaId) {
       for (var mi = 0; mi < imageLibrary.length; mi++) {
         if (String(imageLibrary[mi].id) === String(q.mediaId)) {
-          rawUrl = imageLibrary[mi].hostedUrl || "";
+          if (!rawUrl) rawUrl = imageLibrary[mi].hostedUrl || "";
+          if (!driveId) driveId = imageLibrary[mi].driveId || "";
           isVid = !!imageLibrary[mi].isVideo;
           break;
         }
       }
     }
     var thumbUrl = "";
-    if (rawUrl) {
+    if (rawUrl || driveId) {
       if (isVid) {
-        videoUrl = publicVideoUrl(rawUrl, q.mediaDriveId);
-        thumbUrl = videoThumbUrl(rawUrl, q.mediaDriveId);
+        videoUrl = publicVideoUrl(rawUrl, driveId);
+        thumbUrl = videoThumbUrl(rawUrl, driveId);
       } else {
-        imageUrl = publicMediaUrl(rawUrl, false);
+        // Hosted URL if we have one, otherwise build the lh3 URL from the Drive ID
+        // the app itself uses to show the photo.
+        imageUrl = rawUrl ? publicMediaUrl(rawUrl, false) : ("https://lh3.googleusercontent.com/d/" + driveId + "=w2048");
       }
     } else if (q.mediaId) {
       missingMedia.push(q.date + " " + q.time);
