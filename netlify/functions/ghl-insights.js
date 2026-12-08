@@ -184,7 +184,7 @@ exports.handler = async function(event) {
         body: JSON.stringify({
           model: "claude-sonnet-5-5",   // claude-sonnet-4-5 was retired on 2026-11-30
           max_tokens: 1500,
-          thinking: { type: "disabled" },   // sonnet-5-5 thinks by default and would eat the token budget, returning empty insights
+          thinking: { type: "between_tools" },   // this model's way to turn thinking off; {type:"disabled"} is rejected. Stops it eating the token budget and returning empty.
           system: "You analyse messages from fitness gym leads. Return ONLY valid JSON: { themes: string[], commonQuestions: string[], commonObjections: string[], keyPhrases: string[] }. Be specific to what actually appears in the messages.",
           messages: [{ role: "user", content: "Analyse these gym lead messages:\n\n" + messagesText }]
         })
