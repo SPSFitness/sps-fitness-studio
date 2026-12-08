@@ -6953,6 +6953,10 @@ function autoAssignPhotos(force) {
   var assigned = 0, skipped = [];
   targets.forEach(function(q) {
     var pick = _pickBestImage(q.type, q.aud);
+    // Never leave a post blank: if the fresh-photo pool is exhausted (more posts
+    // than distinct suitable photos), fall back to the least-used eligible photo
+    // even if it repeats one. A repeat beats an empty image cell in the CSV.
+    if (!pick) pick = _fallbackAnyImage(q.aud);
     if (!pick) { skipped.push(q.date + " " + q.time + " (" + q.aud + ")"); return; }
     _sessionUsedIds.add(String(pick.id));   // so the next post prefers a different one
     markImageUsed(pick.id);                 // persist usedCount so ranking moves on
