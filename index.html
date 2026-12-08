@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -7480,36 +7481,44 @@ function exportCSV(platform, skipAutoFix) {
     return;
   }
 
-  // Remove exported images from library and move to Used folder in Drive
+  // Mark every photo/video the export actually used as "used", and record its
+  // Drive id so "Move used into Used folder" can retire it. Match a library entry
+  // by id where we can, but ALSO take the Drive id straight off the queue item:
+  // after restore / reassign / CSV-rebuild cycles a post often carries a
+  // mediaDriveId or URL whose mediaId no longer matches the library, and those
+  // were silently missed, which is why the Used-folder move picked up nothing.
   var usedMediaIds = {};
-  var usedDriveIds = [];
+  var usedDriveIdSet = {};
   for (var qi = 0; qi < queue.length; qi++) {
-    if (queue[qi].mediaId) usedMediaIds[String(queue[qi].mediaId)] = true;
+    var qq = queue[qi];
+    if (!exportedQueueIds[String(qq.id)]) continue;   // only what actually exported
+    if (qq.mediaId) usedMediaIds[String(qq.mediaId)] = true;
+    var qd = qq.mediaDriveId || driveIdOf(qq.mediaUrl || "");
+    if (qd) usedDriveIdSet[qd] = true;
   }
   // Load existing exported IDs from localStorage
   var exportedIds = getExportedIds();
 
   var removedCount = 0;
-  if (Object.keys(usedMediaIds).length) {
-    // Mark as exported rather than deleting. Deleting meant a second export of
-    // the same queue produced a CSV with every media cell empty, because the
-    // queue could no longer resolve its own photos.
-    imageLibrary.forEach(function(img) {
-      if (usedMediaIds[String(img.id)]) {
-        if (!img.exported) removedCount++;
-        img.exported = true;
-        if (img.driveId) {
-          usedDriveIds.push(img.driveId);
-          exportedIds[img.driveId] = new Date().toISOString(); // permanent record
-        }
-      }
-    });
-    // Save permanent record of exported Drive IDs
-    setExportedIds(exportedIds);
-    if (removedCount > 0) {
-      saveImageLibrary();
-      renderImgLibrary();
+  // Flag matching library entries as used (by id OR by drive id) so the ranking
+  // prefers fresh photos next time.
+  imageLibrary.forEach(function(img) {
+    var byId = usedMediaIds[String(img.id)];
+    var byDrive = img.driveId && usedDriveIdSet[img.driveId];
+    if (byId || byDrive) {
+      if (!img.exported) removedCount++;
+      img.exported = true;
+      if (img.driveId) usedDriveIdSet[img.driveId] = true;
     }
+  });
+  // Record EVERY used Drive id — library-backed or not — so "Move used into Used
+  // folder" retires all of them, not just the ones still linked to a library row.
+  var usedDriveIds = Object.keys(usedDriveIdSet);
+  usedDriveIds.forEach(function(d) { exportedIds[d] = new Date().toISOString(); });
+  setExportedIds(exportedIds);
+  if (removedCount > 0) {
+    saveImageLibrary();
+    renderImgLibrary();
   }
 
   // Clear exported posts out of the queue so what remains is only what still
