@@ -6096,7 +6096,7 @@ var _overlayFontReady = false;
 // Ask the AI for a short punchy headline matching a post. Returns a string with
 // / for line breaks and *word* for the highlighted part, or null on any failure.
 function generateOverlayHeadline(postText, aud, cb) {
-  var sys = "You write very short, punchy headline overlays for SPS Fitness social media graphics. Given a full post, return ONE headline of 3 to 8 words that captures its core message, in the gym's blunt, warm, no-hype voice. RULES: Use / to mark where a new line starts (2 or 3 short lines total). Put *asterisks* around the ONE word or short phrase to highlight in colour. NO hashtags, NO quotes, NO emoji, NO full sentences, NO price, NO times, NO names. British English. Examples of the exact format: 'Not too late. /Not too *old*' or 'People will always /find an *excuse*' or 'Strongest you've /*ever* felt'. Return ONLY the headline in that format, nothing else.";
+  var sys = "You write the short headline printed across a photo for SPS Fitness, a gym. Read the post and distil it to ONE sharp, complete thought in the gym's blunt, warm, no-hype voice. RULES: 3 to 7 words total, ONE idea only — never stitch two separate statements together, and never leave a trailing fragment; it must read as a finished thought on its own. Split it across 2 short lines using a single / where the line breaks (no 3-line headlines). Put *asterisks* around the ONE word or short phrase to highlight in colour, usually the payoff word. NO full stops or commas, NO hashtags, NO quotes, NO emoji, NO price, NO times, NO names; the only punctuation allowed is the apostrophe in words like you're, you've and aren't. British English. GOOD examples (exact format): 'Not too /*old*' or 'Always find /an *excuse*' or 'Strongest you've /*ever* felt' or 'Steady when it /*matters*'. BAD, never do this: 'Small stuff stays small. /Enough patience left over' — that is two ideas plus a dangling fragment. Return ONLY the headline in that format, nothing else.";
   var prompt = "Write a headline overlay for this post:\n\n" + String(postText || "").slice(0, 600);
   try {
     callAPI(sys, prompt, function(err, text) {
@@ -6108,7 +6108,13 @@ function generateOverlayHeadline(postText, aud, cb) {
       h = h.replace(/^['’]+/, "").replace(/['’]+$/, "").trim();  // wrapping single quotes only
       h = h.replace(/’/g, "'");                                   // normalise smart apostrophe
       h = h.split("\n")[0].trim();           // first line only
-      if (!h || h.replace(/[/*]/g, "").trim().split(/\s+/).length > 10) { cb(null); return; }
+      h = h.replace(/\./g, "").trim();       // strip full stops — a stop mid-headline is the "two spliced sentences" failure
+      h = h.replace(/\s*\/\s*/g, "/");       // tidy spacing around the line break
+      // At most two short lines; drop any third so a headline can't sprawl into a fragment.
+      var _segs = h.split("/").map(function(s){ return s.trim(); }).filter(Boolean);
+      if (_segs.length > 2) _segs = _segs.slice(0, 2);
+      h = _segs.join("/");
+      if (!h || h.replace(/[/*]/g, "").trim().split(/\s+/).length > 7) { cb(null); return; }
       if (h.indexOf("*") === -1) {           // ensure something is highlighted
         var parts = h.split("/");
         parts[parts.length - 1] = "*" + parts[parts.length - 1].trim() + "*";
