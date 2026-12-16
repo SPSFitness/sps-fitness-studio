@@ -6556,6 +6556,8 @@ function do10Days() {
   function next() {
     if (i >= plan.length) {
       queue.sort(function(a,b) { return (a.date+a.time).localeCompare(b.date+b.time); });
+      pinVideosToReelSlots();    // 10-day path skipped these — reels unpinned and Christmas/New Year not greeted
+      applyHolidayGreetings();
       renderQueue(); updateBadge();
       releaseWakeLock();
       showStatus("queueStatus", total + " posts ready across 10 days!", "success"); flushHistoryToStore(); processOverlayPosts();
@@ -6615,6 +6617,8 @@ function do30Days() {
   function next() {
     if (i >= total) {
       queue.sort(function(a,b) { return (a.date+a.time).localeCompare(b.date+b.time); });
+      pinVideosToReelSlots();    // 30-day path skipped these too — reels unpinned and holidays not greeted
+      applyHolidayGreetings();
       renderQueue(); updateBadge();
       releaseWakeLock();
       showStatus("queueStatus", total + " posts generated across 30 days! Export CSV to upload to High Level.", "success"); flushHistoryToStore(); processOverlayPosts();
