@@ -30,6 +30,7 @@ exports.handler = async function(event) {
   // fetching at a few seconds, leaving headroom for the Claude call, and we
   // ALWAYS return valid JSON — even on failure — so the app never sees HTML.
   var START = Date.now();
+  var statusTally = {};   // tally of GHL HTTP statuses, surfaced on failure so the cause (401 auth / 429 rate-limit / ok-but-empty) is visible instead of a blank "no conversations"
   var GHL_BUDGET_MS = 6500;   // stop pulling GHL data after 6.5s — the fast Haiku analysis freed up budget, so give collection more time to survive a slow GHL response (this is what was returning 0 messages on a slow run)
   var MAX_LEADS = 40;         // sample up to this many leads
   var MAX_MSGS = 80;          // stop once we have this many messages
@@ -45,10 +46,11 @@ exports.handler = async function(event) {
     return fetch(url, { headers: ghlHeaders, signal: ctrl ? ctrl.signal : undefined })
       .then(function(r) {
         if (timer) clearTimeout(timer);
+        statusTally[r.status] = (statusTally[r.status] || 0) + 1;
         if (!r.ok) return { __notOk: r.status };
         return r.json();
       })
-      .catch(function() { if (timer) clearTimeout(timer); return { __err: true }; });
+      .catch(function() { if (timer) clearTimeout(timer); statusTally.err = (statusTally.err || 0) + 1; return { __err: true }; });
   }
 
   function extractMessages(msgData) {
@@ -165,7 +167,7 @@ exports.handler = async function(event) {
       return { statusCode: 200, headers, body: JSON.stringify({
         themes: [], commonQuestions: [], commonObjections: [], keyPhrases: [],
         contactsAnalysed: contactsAnalysed, messagesAnalysed: 0,
-        message: "Found " + leads.length + " leads but no messages. " + debugLog.join(" | "),
+        message: "Found " + leads.length + " leads but no messages. GHL responses: " + JSON.stringify(statusTally) + ". " + debugLog.join(" | "),
         debug: debugLog, lastUpdated: new Date().toISOString()
       })};
     }
