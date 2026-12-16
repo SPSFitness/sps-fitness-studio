@@ -100,11 +100,13 @@ textarea{min-height:120px;resize:vertical;line-height:1.75;}
 .blocal{background:rgba(236,72,153,0.2);color:#ec4899;}
 .beducation{background:rgba(99,102,241,0.2);color:#818cf8;}
 .bfromleads{background:rgba(251,191,36,0.2);color:#fbbf24;}
+.bwhofor{background:rgba(20,184,166,0.2);color:#14b8a6;}
 .bvalue{background:rgba(34,197,94,0.2);color:#22c55e;}
 .breels{background:rgba(239,68,68,0.2);color:#ef4444;}
 .tb[data-type="reels"].sel{border-color:#ef4444;background:rgba(239,68,68,0.12);color:#fff;}
 .tb[data-type="value"].sel{border-color:#22c55e;background:rgba(34,197,94,0.12);color:#fff;}
 .tb[data-type="fromleads"].sel{border-color:#fbbf24;background:rgba(251,191,36,0.12);color:#fff;}
+.tb[data-type="whofor"].sel{border-color:#14b8a6;background:rgba(20,184,166,0.12);color:#fff;}
 .tb[data-type="education"].sel{border-color:#818cf8;background:rgba(99,102,241,0.12);color:#fff;}
 .cnr{display:flex;align-items:center;gap:12px;margin-bottom:18px;}
 .cnb{background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:8px 16px;border-radius:var(--rs);cursor:pointer;font-size:16px;}
@@ -216,6 +218,7 @@ textarea{min-height:120px;resize:vertical;line-height:1.75;}
         <div class="tg" style="grid-template-columns:repeat(3,1fr)">
           <div class="tb" data-type="education" id="tb-education" onclick="selectType('education')"><div class="ti">&#x1F4DA;</div><div class="tl">Education</div></div>
           <div class="tb" data-type="fromleads" id="tb-fromleads" onclick="selectType('fromleads')" style="border-color:rgba(251,191,36,0.4)"><div class="ti">&#x1F4AC;</div><div class="tl">From leads</div></div>
+          <div class="tb" data-type="whofor" id="tb-whofor" onclick="selectType('whofor')" style="border-color:rgba(20,184,166,0.4)"><div class="ti">&#x2696;</div><div class="tl">Who it's for</div></div>
           <div class="tb" data-type="value" id="tb-value" onclick="selectType('value')" style="border-color:rgba(34,197,94,0.4)"><div class="ti">&#x1F91D;</div><div class="tl">Community</div></div>
           <div class="tb" data-type="reels" id="tb-reels" onclick="selectType('reels')" style="border-color:rgba(239,68,68,0.4)"><div class="ti">&#x1F3AC;</div><div class="tl">Reels/Video</div></div>
         </div>
@@ -556,6 +559,11 @@ var PROMPTS = {
   myth: {
     men: "Write a myth-busting post for men in their 40s and 50s. Pick ONE myth from this list — do NOT pick soreness or DOMS as that has been covered recently: (1) you need to train like you did in your 20s, (2) high intensity is the only way to get results, (3) testosterone decline means you cannot build muscle, (4) cardio will make you lose muscle, (5) supplements are essential for results, (6) you need to go heavy every session to make progress, (7) more exercise always means better results, (8) if you are not sweating you are not working hard enough. Bust it with clear evidence. Make it feel like a lightbulb moment.",
     everyone: "Write a myth-busting post for a mixed fitness community. Pick ONE myth from this list — do NOT pick soreness, DOMS or no pain no gain as those have been covered recently: (1) spot reduction works, (2) more exercise is always better, (3) you need to cut carbs to lose fat, (4) stretching before exercise prevents injury, (5) muscle turns to fat if you stop training, (6) women should train differently to men, (7) you need to detox after a bad week of eating, (8) the scales are the best measure of progress. Bust it clearly with evidence. Keep it punchy and satisfying."
+  },
+  whofor: {
+    women: "Write an honest 'who this is for, and who it is not for' post for SPS Fitness, aimed at women over 30. The whole power of this post is candour: say plainly who BodyBlast genuinely suits and, just as plainly, who it does not, so the right woman reads it and thinks that is me, and the wrong one quietly rules herself out without feeling got at. Pick ONE clear contrast and go deep rather than reeling off a list. It IS for women who want to be coached and shown what to do, who are coming back after a break, an injury or years away, who want to feel strong and steady for real life rather than chase a quick transformation, and who are happy to have a proper conversation before they start. It is NOT for someone who wants headphones in and to be left entirely alone, who wants a crash six-week fix and then to stop, who will not begin from where she actually is, or who wants a big anonymous gym with rows of machines and nobody watching. Be warm and respectful about who it is not for: if that is what someone wants there are places that do it well and that is genuinely fine. If real lead patterns are provided, let them shape which contrast you pick. No hype, no pressure. Frame the fit by approach and attitude, never by price. End by inviting the right person to message to find out more.",
+    men: "Write an honest 'who this is for, and who it is not for' post for SPS Fitness, aimed at men in their 40s and 50s. The power is candour: say plainly who BodyBlast suits and who it does not, so the right man thinks that is me and the wrong one rules himself out without being got at. Pick ONE clear contrast and go deep, do not list. It IS for men who want to be coached rather than left to wing it, who are coming back after years away, an injury or a long gap, who want to be strong and capable for how they actually live rather than chase a quick transformation, and who are willing to have a proper conversation before starting. It is NOT for someone who wants to put headphones in and be left completely alone, who wants a crash six-week blitz then to stop, who will not start from where he actually is, or who wants a big anonymous gym full of machines and no one watching his form. Be respectful about who it is not for: if that is what a man wants, there are places that do it well and that is fine. If real lead patterns are provided, let them inform the contrast. No hype. Frame the fit by approach and attitude, never by price. End by inviting the right man to message to find out more.",
+    everyone: "Write an honest 'who this is for, and who it is not for' post for SPS Fitness for a mixed adult audience over 30. The power is candour: say plainly who BodyBlast suits and who it does not, so the right person thinks that is me and the wrong one rules themselves out without feeling judged. Pick ONE clear contrast and go deep rather than listing. It IS for people who want to be coached and shown what to do, who are coming back after a break or have never trained properly, who want to be strong and steady for real life rather than chase a quick fix, and who are happy to talk it through before starting. It is NOT for someone who wants to be left entirely alone with headphones in, who wants a crash six-week fix then to quit, who will not begin from where they are, or who wants a big anonymous gym with rows of machines and nobody watching. Be warm and respectful about who it is not for: if that is what someone wants, there are places that do it well and that is genuinely fine. If real lead patterns are provided, let them shape the contrast. No hype, no pressure. Frame the fit by approach and attitude, never by price. End by inviting the right person to message to find out more."
   },
   evidence: {
     women: "Write a Facebook post for women over 30 about ONE specific, concrete way strength changes everyday life. Pick a SINGLE change and go deep on it — do NOT list several. Choose exactly one: sleeping properly again, having energy left at the end of the day instead of running on empty, mood and patience holding steady when things get stressful, feeling steady and sure-footed, moving one specific awkward thing without bracing first, recovering faster after a draining day, not thinking about your body as something that might let you down. Make her feel THAT one change in detail. CRITICAL BAN: this post is NOT about consistency, showing up, 'week after week', the group, habit, or whether it's 'worth it' — those messages are overused across the whole page and are banned in this post. Do not end on 'that's what keeps you coming back' or any version of it. Stay entirely on the one change and what it is like to have it. No research, statistics, medical or physiological language. Specific and short beats general and long.",
@@ -1150,9 +1158,9 @@ function doMemberDownload() {
 
 var CYCLE = ["motivation","fromleads","evidence","quickwin","behindscenes","myth","faq"];
 var CYCLE_AUD = ["women","everyone","men","women","everyone","men","everyone"];
-var BADGE = {motivation:"bm",myth:"bmyth",evidence:"be",quickwin:"bq",bodyblast:"bbb",results:"bresults",behindscenes:"bbehind",faq:"bfaq",seasonal:"bseasonal",local:"blocal",education:"beducation",fromleads:"bfromleads",value:"bvalue",reels:"breels"};
-var ICONS = {motivation:"&#x1F525;",myth:"&#x1F4A1;",evidence:"&#x1F52C;",quickwin:"&#x26A1;",bodyblast:"&#x1F4AA;",results:"&#x1F4AF;",behindscenes:"&#x1F3A5;",faq:"&#x2753;",seasonal:"&#x1F4C5;",local:"&#x1F4CD;",education:"&#x1F4DA;",fromleads:"&#x1F4AC;",value:"&#x1F4B0;"};
-var IBGS = {motivation:"rgba(26,111,255,0.15)",myth:"rgba(0,229,255,0.12)",evidence:"rgba(57,217,138,0.1)",quickwin:"rgba(255,184,0,0.12)",bodyblast:"rgba(255,60,120,0.12)",results:"rgba(255,184,0,0.12)",behindscenes:"rgba(139,92,246,0.12)",faq:"rgba(16,185,129,0.12)",seasonal:"rgba(249,115,22,0.12)",local:"rgba(236,72,153,0.12)",education:"rgba(99,102,241,0.12)",fromleads:"rgba(251,191,36,0.12)",value:"rgba(34,197,94,0.12)",reels:"rgba(239,68,68,0.12)"};
+var BADGE = {motivation:"bm",myth:"bmyth",evidence:"be",quickwin:"bq",bodyblast:"bbb",results:"bresults",behindscenes:"bbehind",faq:"bfaq",seasonal:"bseasonal",local:"blocal",education:"beducation",fromleads:"bfromleads",value:"bvalue",reels:"breels",whofor:"bwhofor"};
+var ICONS = {motivation:"&#x1F525;",myth:"&#x1F4A1;",evidence:"&#x1F52C;",quickwin:"&#x26A1;",bodyblast:"&#x1F4AA;",results:"&#x1F4AF;",behindscenes:"&#x1F3A5;",faq:"&#x2753;",seasonal:"&#x1F4C5;",local:"&#x1F4CD;",education:"&#x1F4DA;",fromleads:"&#x1F4AC;",value:"&#x1F4B0;",whofor:"&#x2696;"};
+var IBGS = {motivation:"rgba(26,111,255,0.15)",myth:"rgba(0,229,255,0.12)",evidence:"rgba(57,217,138,0.1)",quickwin:"rgba(255,184,0,0.12)",bodyblast:"rgba(255,60,120,0.12)",results:"rgba(255,184,0,0.12)",behindscenes:"rgba(139,92,246,0.12)",faq:"rgba(16,185,129,0.12)",seasonal:"rgba(249,115,22,0.12)",local:"rgba(236,72,153,0.12)",education:"rgba(99,102,241,0.12)",fromleads:"rgba(251,191,36,0.12)",value:"rgba(34,197,94,0.12)",reels:"rgba(239,68,68,0.12)",whofor:"rgba(20,184,166,0.12)"};
 
 function syncLeadInsights() {
   showStatus("insightsStatus", "Analysing lead conversations... this can take up to a minute.", "info");
@@ -1190,7 +1198,8 @@ function syncLeadInsights() {
       return;
     }
     if (!d.themes || !d.themes.length) {
-      showStatus("insightsStatus", "The server replied but found no lead conversations to analyse. Check the GoHighLevel connection. The last synced insights are still in use.", "error");
+      var _detail = d.message ? (" " + d.message) : (d.error ? (" " + d.error) : "");
+      showStatus("insightsStatus", "The server replied but found no messages to analyse (" + (d.contactsAnalysed || 0) + " leads checked)." + _detail + " The last synced insights are still in use.", "error");
       return;
     }
     leadInsights = d;
@@ -1297,7 +1306,7 @@ function showPanel(name) {
 
 function selectType(t) {
   selType = t;
-  var types = ["motivation","myth","evidence","quickwin","bodyblast","results","behindscenes","faq","seasonal","local","education","fromleads","value","reels"];
+  var types = ["motivation","myth","evidence","quickwin","bodyblast","results","behindscenes","faq","seasonal","local","education","fromleads","value","reels","whofor"];
   for (var i = 0; i < types.length; i++) {
     var el = document.getElementById("tb-" + types[i]);
     if (el) el.classList.remove("sel");
@@ -6365,13 +6374,13 @@ function buildBatchPlan(days) {
     {type:"results",      aud:"women"},
     {type:"motivation",   aud:"men"},
     {type:"faq",          aud:"men"},
-    {type:"local",        aud:"women"},
+    {type:"whofor",       aud:"women"},
     {type:"evidence",     aud:"men"},
     {type:"reels",        aud:"men"},
     {type:"bodyblast",    aud:"women"},
     {type:"behindscenes", aud:"women"},
     {type:"fromleads",    aud:"men"},
-    {type:"myth",         aud:"men"},
+    {type:"whofor",       aud:"men"},
     {type:"quickwin",     aud:"women"},
     {type:"seasonal",     aud:"everyone"},
     {type:"motivation",   aud:"everyone"},
