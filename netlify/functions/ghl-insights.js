@@ -171,7 +171,9 @@ exports.handler = async function(event) {
     }
 
     // Claude analysis — bounded so it can't hang the function past the Netlify limit.
-    var messagesText = allMessages.slice(0, 60).join("\n---\n");
+    // Keep the prompt small so the analysis finishes well inside the Netlify limit:
+    // cap the number of messages and the length of each one.
+    var messagesText = allMessages.slice(0, 40).map(function(m) { return String(m).slice(0, 300); }).join("\n---\n");
     var claudeCtrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
     var claudeTimer = claudeCtrl ? setTimeout(function() { claudeCtrl.abort(); }, 8000) : null;
 
@@ -182,9 +184,9 @@ exports.handler = async function(event) {
         headers: { "Content-Type": "application/json", "x-api-key": ANTHROPIC_KEY, "anthropic-version": "2023-06-01" },
         signal: claudeCtrl ? claudeCtrl.signal : undefined,
         body: JSON.stringify({
-          model: "claude-sonnet-5-5",   // claude-sonnet-4-5 was retired on 2026-11-30
-          max_tokens: 1500,
-          thinking: { type: "between_tools" },   // this model's way to turn thinking off; {type:"disabled"} is rejected. Stops it eating the token budget and returning empty.
+          model: "claude-haiku-5-5",   // fast model so the analysis finishes inside Netlify's ~10s limit; sonnet-5-5 was overrunning on 1500 tokens. (claude-sonnet-4-5 was retired 2026-11-30)
+          max_tokens: 900,             // the JSON output is four short arrays — it does not need more, and less to generate means it returns faster
+          thinking: { type: "between_tools" },   // the 5.5 family's way to turn thinking off; {type:"disabled"} is rejected. Stops it eating the token budget and returning empty.
           system: "You analyse messages from fitness gym leads. Return ONLY valid JSON: { themes: string[], commonQuestions: string[], commonObjections: string[], keyPhrases: string[] }. Be specific to what actually appears in the messages.",
           messages: [{ role: "user", content: "Analyse these gym lead messages:\n\n" + messagesText }]
         })
