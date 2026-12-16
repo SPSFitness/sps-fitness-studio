@@ -30,7 +30,7 @@ exports.handler = async function(event) {
   // fetching at a few seconds, leaving headroom for the Claude call, and we
   // ALWAYS return valid JSON — even on failure — so the app never sees HTML.
   var START = Date.now();
-  var GHL_BUDGET_MS = 5000;   // stop pulling GHL data after 5s
+  var GHL_BUDGET_MS = 6500;   // stop pulling GHL data after 6.5s — the fast Haiku analysis freed up budget, so give collection more time to survive a slow GHL response (this is what was returning 0 messages on a slow run)
   var MAX_LEADS = 40;         // sample up to this many leads
   var MAX_MSGS = 80;          // stop once we have this many messages
   var CONVOS_PER_LEAD = 2;    // most recent couple of conversations per lead
@@ -175,7 +175,7 @@ exports.handler = async function(event) {
     // cap the number of messages and the length of each one.
     var messagesText = allMessages.slice(0, 40).map(function(m) { return String(m).slice(0, 300); }).join("\n---\n");
     var claudeCtrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
-    var claudeTimer = claudeCtrl ? setTimeout(function() { claudeCtrl.abort(); }, 8000) : null;
+    var claudeTimer = claudeCtrl ? setTimeout(function() { claudeCtrl.abort(); }, 3500) : null;   // Haiku is fast; a short abort keeps the whole function inside Netlify's ~10s limit even after the longer GHL budget above
 
     var insights;
     try {
