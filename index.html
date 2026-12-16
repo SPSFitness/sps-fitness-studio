@@ -4504,6 +4504,15 @@ function _pickBestImage(postType, aud) {
   // 17 pictures while the rest sat unusable. It is now a ranking preference:
   // fresh photos first, then least-used, then longest since last export.
   var ready = imageLibrary.filter(function(img) { return !img.analyzing; });
+  // If the ready pool is too thin to give a batch any variety — almost always
+  // because a "Re-analyse all" is still running and most photos are flagged
+  // "analysing…" — fall back to including the still-analysing ones too. They
+  // already have a usable image (hostedUrl/driveId); only their gender tag is
+  // pending. Without this a whole batch collapses onto the 1–2 finished photos.
+  if (ready.length < 8) {
+    var pending = imageLibrary.filter(function(img) { return img.analyzing && (img.hostedUrl || img.driveId); });
+    ready = ready.concat(pending);
+  }
   if (!ready.length) return null;
 
   // Gender fit as a TIERED preference, not a flat allow-list, and applied FIRST.
