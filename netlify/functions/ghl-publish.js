@@ -46,17 +46,33 @@ exports.handler = async function (event) {
         });
       }
       var d; try { d = JSON.parse(text); } catch (e) { d = {}; }
-      var accts = d.accounts || d.results || d.data || (Array.isArray(d) ? d : []);
+      // GHL may return the accounts as a bare array, under .accounts, or nested
+      // (e.g. { results: { accounts: [...] } }). Find the array wherever it is.
+      function findAccountsArray(o, depth) {
+        if (!o || depth > 4) return [];
+        if (Array.isArray(o)) return o;
+        if (typeof o === "object") {
+          if (Array.isArray(o.accounts)) return o.accounts;
+          var nested;
+          if (o.results) { nested = findAccountsArray(o.results, depth + 1); if (nested.length) return nested; }
+          if (o.data) { nested = findAccountsArray(o.data, depth + 1); if (nested.length) return nested; }
+          for (var k in o) { if (Array.isArray(o[k]) && o[k].length && typeof o[k][0] === "object") return o[k]; }
+        }
+        return [];
+      }
+      var accts = findAccountsArray(d, 0);
       var fb = [], ig = [], all = [];
       accts.forEach(function (a) {
-        var plat = String(a.platform || a.type || a.channel || "").toLowerCase();
-        var id = a.id || a._id || a.accountId;
+        var plat = String(a.platform || a.type || a.channel || a.accountType || "").toLowerCase();
+        var id = a.id || a._id || a.accountId || a.oauthId;
         if (!id) return;
         all.push({ id: id, platform: plat, name: a.name || a.accountName || a.pageName || "" });
         if (plat.indexOf("facebook") > -1 || plat === "fb") fb.push(id);
         if (plat.indexOf("instagram") > -1 || plat === "ig") ig.push(id);
       });
-      return json(200, { ok: true, facebook: fb, instagram: ig, accounts: all });
+      // If nothing matched, surface the raw response shape so we can see what GHL sent.
+      var dbg = (!all.length) ? { rawKeys: Object.keys(d || {}), sample: text.slice(0, 500) } : undefined;
+      return json(200, { ok: true, facebook: fb, instagram: ig, accounts: all, debug: dbg });
     } catch (e) {
       return json(200, { ok: false, error: "Accounts request error: " + (e && e.message ? e.message : "unknown") });
     }
