@@ -1,0 +1,99 @@
+// Push scheduled posts straight into GoHighLevel's Social Planner via the API,
+// bypassing the CSV bulk import (and its 3-image carousel cap). Reuses the same
+// GHL key as ghl-insights. Two actions:
+//   { action: "accounts" }  -> lists connected FB/IG account ids
+//   { action: "post", accountIds, summary, media, scheduleDate }  -> schedules one post
+// The client calls "accounts" once, then "post" per platform per queue item, so
+// no single invocation runs long enough to hit Netlify's ~10s sync limit.
+exports.handler = async function (event) {
+  var headers = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Content-Type": "application/json"
+  };
+  if (event.httpMethod === "OPTIONS") return { statusCode: 200, headers, body: "" };
+
+  function json(code, obj) { return { statusCode: code, headers, body: JSON.stringify(obj) }; }
+
+  var GHL_KEY = process.env.GHL_API_KEY;
+  var GHL_LOC = "gdOQzGdEopzxAxvr2znF";   // same sub-account as ghl-insights
+  if (!GHL_KEY) return json(500, { ok: false, error: "Missing GHL_API_KEY" });
+
+  var BASE = "https://services.leadconnectorhq.com";
+  var ghlHeaders = {
+    "Authorization": "Bearer " + GHL_KEY,
+    "Version": "2021-07-28",
+    "Content-Type": "application/json",
+    "Accept": "application/json"
+  };
+
+  var body;
+  try { body = JSON.parse(event.body || "{}"); } catch (e) { return json(400, { ok: false, error: "Bad JSON body" }); }
+  var action = body.action;
+
+  // ── List connected social accounts ────────────────────────────────────────
+  if (action === "accounts") {
+    try {
+      var r = await fetch(BASE + "/social-media-posting/oauth/" + GHL_LOC + "/accounts", { headers: ghlHeaders });
+      var status = r.status;
+      var text = await r.text();
+      if (!r.ok) {
+        return json(200, {
+          ok: false, status,
+          error: "Accounts fetch failed (" + status + ")" + (status === 401 || status === 403 ? " — the GHL key likely has no Social Planner access" : ""),
+          detail: text.slice(0, 300)
+        });
+      }
+      var d; try { d = JSON.parse(text); } catch (e) { d = {}; }
+      var accts = d.accounts || d.results || d.data || (Array.isArray(d) ? d : []);
+      var fb = [], ig = [], all = [];
+      accts.forEach(function (a) {
+        var plat = String(a.platform || a.type || a.channel || "").toLowerCase();
+        var id = a.id || a._id || a.accountId;
+        if (!id) return;
+        all.push({ id: id, platform: plat, name: a.name || a.accountName || a.pageName || "" });
+        if (plat.indexOf("facebook") > -1 || plat === "fb") fb.push(id);
+        if (plat.indexOf("instagram") > -1 || plat === "ig") ig.push(id);
+      });
+      return json(200, { ok: true, facebook: fb, instagram: ig, accounts: all });
+    } catch (e) {
+      return json(200, { ok: false, error: "Accounts request error: " + (e && e.message ? e.message : "unknown") });
+    }
+  }
+
+  // ── Create (schedule) one post ────────────────────────────────────────────
+  if (action === "post") {
+    try {
+      var accountIds = body.accountIds || [];
+      if (!accountIds.length) return json(200, { ok: false, error: "No accountIds supplied" });
+      var payload = {
+        accountIds: accountIds,
+        summary: body.summary || "",
+        media: Array.isArray(body.media) ? body.media : [],
+        status: "scheduled",
+        scheduleDate: body.scheduleDate
+      };
+      if (body.followUpComment) payload.followUpComment = { message: body.followUpComment };
+      var r = await fetch(BASE + "/social-media-posting/" + GHL_LOC + "/posts", {
+        method: "POST", headers: ghlHeaders, body: JSON.stringify(payload)
+      });
+      var status = r.status;
+      var text = await r.text();
+      var data; try { data = JSON.parse(text); } catch (e) { data = null; }
+      if (!r.ok) {
+        return json(200, {
+          ok: false, status,
+          error: "Create post failed (" + status + ")",
+          detail: (data && (data.message || data.error || (data.errors && JSON.stringify(data.errors)))) || text.slice(0, 400)
+        });
+      }
+      var id = (data && (data.id || data._id || (data.post && (data.post._id || data.post.id)))) || null;
+      return json(200, { ok: true, status, id: id });
+    } catch (e) {
+      return json(200, { ok: false, error: "Post request error: " + (e && e.message ? e.message : "unknown") });
+    }
+  }
+
+  return json(400, { ok: false, error: "Unknown action" });
+};
