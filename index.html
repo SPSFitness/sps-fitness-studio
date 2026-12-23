@@ -6718,7 +6718,7 @@ function _ghlScheduleIso(dateStr, timeStr) {
 
 // Build {summary, media[]} for one queue item on one platform, reusing the same
 // caption and media-URL logic as the CSV export so the API output matches it.
-function _ghlPlatformPost(q, platform) {
+function _ghlPlatformPost(q, platform, videoUrlOverride) {
   var isInsta = (platform === "instagram");
   var summary = q.isCarousel
     ? (isInsta ? (q.instaText || q.text || "") : (q.text || ""))
@@ -6733,7 +6733,7 @@ function _ghlPlatformPost(q, platform) {
   if (q.isCarousel && q.carouselUrls && q.carouselUrls.length) {
     media = q.carouselUrls.map(function (u) { return { url: publicMediaUrl(u, false), type: "image/jpeg" }; });
   } else if (q.mediaIsVideo) {
-    var vu = publicVideoUrl(q.mediaUrl, q.mediaDriveId);
+    var vu = videoUrlOverride || publicVideoUrl(q.mediaUrl, q.mediaDriveId);
     if (vu) media.push({ url: vu, type: "video/mp4" });
   } else {
     var iu = q.mediaUrl || (q.mediaDriveId ? ("https://lh3.googleusercontent.com/d/" + q.mediaDriveId + "=w2048") : "");
@@ -6779,9 +6779,19 @@ async function pushToGHL() {
     var sched = _ghlScheduleIso(q.date, q.time);
     if (!sched) { failed.push((q.date || "?") + ": bad date/time"); continue; }
     var mo = monthOfQueueItem(q);
+    // Reels: import the Drive video into GHL Media Storage first so Facebook can
+    // fetch it (FB can't pull video from a Google Drive link; GHL can). This can
+    // take a few seconds while GHL downloads the file.
+    var videoOverride = null;
+    if (q.mediaIsVideo) {
+      showStatus("queueStatus", "Importing reel video into High Level (" + (q.date || "") + ")...", "info");
+      var up = await _ghlCall({ action: "video", fileUrl: publicVideoUrl(q.mediaUrl, q.mediaDriveId), name: "reel-" + (q.date || Date.now()) + ".mp4" });
+      if (up && up.ok && up.url) { videoOverride = up.url; }
+      else { failed.push((q.date || "?") + " reel: video import failed" + ((up && (up.detail || up.error)) ? " — " + (up.detail || up.error) : "")); continue; }
+    }
     // Facebook
     if (fbIds.length) {
-      var fb = _ghlPlatformPost(q, "facebook");
+      var fb = _ghlPlatformPost(q, "facebook", videoOverride);
       var wFb = blockingWarnings(fb.summary, !!q.short, q.approved, mo, q.type);
       if (wFb.length) {
         held.push((q.date || "?") + " FB: " + wFb.slice(0, 2).join(", "));
@@ -6792,7 +6802,7 @@ async function pushToGHL() {
     }
     // Instagram (requires media)
     if (igIds.length) {
-      var ig = _ghlPlatformPost(q, "instagram");
+      var ig = _ghlPlatformPost(q, "instagram", videoOverride);
       var wIg = blockingWarnings(ig.summary, !!q.short, q.approved, mo, q.type);
       if (!ig.media.length) {
         held.push((q.date || "?") + " IG: no image/video");
