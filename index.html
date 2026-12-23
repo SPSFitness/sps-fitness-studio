@@ -5639,9 +5639,12 @@ function doReportWeek() {
     }
     queue.sort(function(a,b){ return (a.date+a.time).localeCompare(b.date+b.time); });
     applyHolidayGreetings();
-    renderQueue(); updateBadge(); releaseWakeLock();
-    showStatus("queueStatus", "Report week ready. Carousels are test-build quality; check one imports to High Level before you rely on it.", "success");
-    flushHistoryToStore(); processOverlayPosts();
+    renderQueue(); updateBadge();
+    attachGreetingCards(function(){
+      releaseWakeLock();
+      showStatus("queueStatus", "Report week ready. Carousels are test-build quality; check one imports to High Level before you rely on it.", "success");
+      flushHistoryToStore(); processOverlayPosts();
+    });
   }
   var k = 0;
   function nextJob() {
@@ -6473,6 +6476,62 @@ var CAROUSEL_LOGO_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAWgAAAFtC
 var _carouselLogo = null;
 (function(){ try { var im = new Image(); im.onload = function(){ _carouselLogo = im; }; im.src = CAROUSEL_LOGO_B64; } catch(e){} })();
 
+// ── SEASONAL GREETING CARD ───────────────────────────────────────────────
+// Holiday greetings (Christmas Day, New Year's Day) get a clean branded card
+// instead of a random gym photo under "Happy New Year". Reuses the carousel
+// canvas look — brand gradient, logo, Anton headline — rendered free and
+// uploaded to Drive, then attached to the greeting post like an overlay graphic.
+function renderGreetingCard(kind) {
+  try {
+    var W=1080,H=1080,S=2;
+    var c=document.createElement("canvas"); c.width=W*S; c.height=H*S;
+    var ctx=c.getContext("2d"); ctx.scale(S,S);
+    ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality="high";
+    var HEAD=_overlayFontReady?"Anton":"Impact", BODY="'DM Sans', sans-serif";
+    var BLUE="#3a5bff", WHITE="#ffffff";
+    var g=ctx.createLinearGradient(0,0,W,H); g.addColorStop(0,"#0b1430"); g.addColorStop(1,"#070a0e");
+    ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+    var rg=ctx.createRadialGradient(W/2,H*0.44,60,W/2,H*0.44,660);
+    rg.addColorStop(0,"rgba(58,91,255,0.22)"); rg.addColorStop(1,"rgba(58,91,255,0)");
+    ctx.fillStyle=rg; ctx.fillRect(0,0,W,H);
+    ctx.textAlign="center"; ctx.textBaseline="alphabetic";
+    if(_carouselLogo){ var lgh=120, lgw=_carouselLogo.width*lgh/_carouselLogo.height; ctx.drawImage(_carouselLogo,(W-lgw)/2,165,lgw,lgh); }
+    var line1 = kind==="christmas" ? "MERRY" : "HAPPY";
+    var line2 = kind==="christmas" ? "CHRISTMAS" : "NEW YEAR";
+    var maxW=W-150;
+    function fit(word,start,min){ for(var fs=start;fs>=min;fs-=4){ ctx.font="900 "+fs+"px '"+HEAD+"', Impact, sans-serif"; if(ctx.measureText(word).width<=maxW) return fs; } return min; }
+    var f1=fit(line1,150,90); ctx.font="900 "+f1+"px '"+HEAD+"', Impact, sans-serif"; ctx.fillStyle=WHITE; ctx.fillText(line1,W/2,560);
+    var f2=fit(line2,150,66); var drop=Math.max(f1,f2)*0.98;
+    ctx.font="900 "+f2+"px '"+HEAD+"', Impact, sans-serif"; ctx.fillStyle=BLUE; ctx.fillText(line2,W/2,560+drop);
+    ctx.fillStyle="#cfd8e3"; ctx.font="500 34px "+BODY; ctx.fillText("from everyone at SPS Fitness",W/2,560+drop+82);
+    return c;
+  } catch(e){ console.error("greeting card render failed", e); return null; }
+}
+// Find holiday greeting posts with no branded card yet, render one each, upload,
+// and attach it as the post's image. cb() when done. Replaces any inherited photo.
+function attachGreetingCards(cb) {
+  var targets = queue.filter(function(q){ return q && q.holiday && !q.greetingCard && !q.mediaIsVideo; });
+  if (!targets.length) { if (cb) cb(); return; }
+  function build() {
+    var i=0;
+    (function step(){
+      if (i>=targets.length) { if (cb) cb(); return; }
+      var q=targets[i];
+      var canvas=renderGreetingCard(q.holiday);
+      if (!canvas) { i++; step(); return; }
+      uploadOverlayToDrive(canvas, function(url){
+        if (url) { q.mediaUrl=url; q.mediaDriveId=driveIdOf(url); q.mediaId=null; q.mediaIsVideo=false; q.mediaIsOverlay=true; q.greetingCard=true; renderQueue(); updateBadge(); }
+        setTimeout(function(){ i++; step(); }, 400);
+      });
+    })();
+  }
+  var started=false; function go(){ if (started) return; started=true; build(); }
+  if (!_overlayFontReady && document.fonts && document.fonts.load) {
+    document.fonts.load("150px Anton").then(function(){ _overlayFontReady=true; go(); }).catch(go);
+    setTimeout(go, 1500);   // failsafe if the font promise stalls
+  } else { go(); }
+}
+
 // Render ONE carousel slide to a 2160x2160 canvas. slide = {type:'title'|'point'|'cta', ...}.
 // photoEl (optional) => text-on-photo variant. Mirrors the signed-off design.
 function renderCarouselSlide(slide, idx, total, photoEl) {
@@ -6569,24 +6628,26 @@ function buildCarouselImages(spec, cb) {
 // Generate the slide copy for a carousel via the API. cb(spec|null) where spec.slides
 // is the array renderCarouselSlide expects. Compliant SPS voice, never names a member.
 function generateCarouselSpec(topic, aud, cb) {
-  var sys = "You write a 3-slide Instagram carousel for SPS Fitness, a group personal training gym. Slide 1 is a hook, slides 2 and 3 are two tips. Given a practical how-to topic, output JSON ONLY, no prose, in exactly this shape: {\"title\":\"\",\"sub\":\"\",\"tips\":[{\"head\":\"\",\"body\":\"\"},{\"head\":\"\",\"body\":\"\"}]}. RULES: title is a short punchy hook, 2 to 6 words. sub is one line, max 14 words. EXACTLY two tips, and each must be genuinely useful and distinct. Each tip head is 2 to 5 words, punchy and imperative. Each tip body is ONE sentence, max 18 words, plain and concrete. Voice: blunt, warm, no hype, British English. Positioning is strength, capability and coaching, never aesthetics or weight loss. NEVER name or invent a specific member or put words in anyone's mouth. NEVER mention price, cost, what anything costs, session times, days of the week, or any clock time. Do not describe medical or physiological mechanisms, hormones, calories or studies; keep any health point to simple practical behaviour and defer to a GP where relevant. Do not name any town except, at most, Halesowen. Output ONLY the JSON object, nothing else.";
+  var sys = "You write a 4-slide Instagram carousel for SPS Fitness, a group personal training gym. Slide 1 is a hook, slides 2, 3 and 4 are three tips. Each tip must carry real, substantial value — not throwaway one-liners. Given a practical how-to topic, output JSON ONLY, no prose, in exactly this shape: {\"title\":\"\",\"sub\":\"\",\"tips\":[{\"head\":\"\",\"body\":\"\"},{\"head\":\"\",\"body\":\"\"},{\"head\":\"\",\"body\":\"\"}],\"post\":\"\"}. RULES: title is a short punchy hook, 2 to 6 words. sub is one line, max 14 words. EXACTLY three tips, each clearly distinct from the others and genuinely useful. Each tip head is 2 to 5 words, punchy and imperative. Each tip body is 2 to 3 short sentences, 30 to 55 words, concrete and practical — a real coaching point someone could act on, not a platitude. post is the caption for the actual post: 2 to 3 sentences in the coach's plain voice that set up what the carousel covers and why it matters, ending with ONE natural, specific engagement nudge that fits THIS topic (invite them to try it, or to say if it is something they find hard) — never a generic 'does this sound like you'. Voice throughout: blunt, warm, no hype, British English. Positioning is strength, capability and coaching, never aesthetics or weight loss. NEVER name or invent a specific member or put words in anyone's mouth. NEVER mention price, cost, what anything costs, session times, days of the week, or any clock time. Do not describe medical or physiological mechanisms, hormones, calories or studies; keep any health point to simple practical behaviour and defer to a GP where relevant. Do not name any town except, at most, Halesowen. Output ONLY the JSON object, nothing else.";
   callAPI(sys, "Topic: " + topic + ". Audience: " + aud + ".", function(err, text) {
     if (err || !text) { cb(null); return; }
     try {
       var m = text.match(/\{[\s\S]*\}/);
       if (!m) { cb(null); return; }
       var j = JSON.parse(m[0]);
-      if (!j.title || !j.tips || j.tips.length < 2) { cb(null); return; }
+      if (!j.title || !j.tips || j.tips.length < 3) { cb(null); return; }
       var kick = (/knee|shoulder|back|joint|hip/i.test(topic)) ? "Coaching" : (/warm|rep|set|lift|bar|weight|form/i.test(topic) ? "Training" : "SPS");
-      // Three slides only: GHL's CSV import reliably pulls three images per post in
-      // order and drops the rest, so a carousel is hook + two tips. The call to
-      // action lives in the post caption.
+      // Four slides: hook + three tips. GHL's CSV import previously stopped after
+      // three images when served off Google's lh3 CDN; the images are now routed
+      // through the app proxy on export to test whether the fourth imports. The
+      // call to action lives in the post caption.
       var slides = [
         { type:"title", kicker:kick, title:String(j.title), sub:j.sub?String(j.sub):"" },
         { type:"point", num:"01", head:String(j.tips[0].head), body:String(j.tips[0].body) },
-        { type:"point", num:"02", head:String(j.tips[1].head), body:String(j.tips[1].body) }
+        { type:"point", num:"02", head:String(j.tips[1].head), body:String(j.tips[1].body) },
+        { type:"point", num:"03", head:String(j.tips[2].head), body:String(j.tips[2].body) }
       ];
-      cb({ slides: slides, caption: j.title, topic: topic });
+      cb({ slides: slides, caption: j.title, postCaption: j.post ? String(j.post) : "", topic: topic });
     } catch(e) { console.error("carousel spec parse failed", e); cb(null); }
   });
 }
@@ -6603,11 +6664,12 @@ function makeCarousel(topic, aud, when, cb) {
       buildCarouselImages(spec, function(urls) {
         if (!urls || !urls.length) { showStatus("queueStatus", "Carousel images failed to build (check Drive connection).", "error"); cb && cb(false); return; }
         var cap = carouselCaption(spec, aud);
+        var igCap = (typeof applyHashtags === "function") ? applyHashtags(cap, aud) : cap;
         var item = {
           id: "c" + Date.now() + Math.floor(Math.random()*999),
           date: (when && when.date) || new Date().toISOString().split("T")[0],
           time: (when && when.time) || "18:30",
-          type: "carousel", aud: aud, text: cap, instaText: cap,
+          type: "carousel", aud: aud, text: cap, instaText: igCap,
           approved: true, isCarousel: true, carouselUrls: urls
         };
         queue.push(item);
@@ -6620,14 +6682,14 @@ function makeCarousel(topic, aud, when, cb) {
   } catch(e) { console.error(e); cb && cb(false); }
 }
 
-// Short caption for a carousel post (the slides carry the detail) with a binary CTA.
+// Caption for a carousel post — written for the actual topic in generateCarouselSpec
+// (spec.postCaption) rather than a fixed template, so it reads naturally. Falls back
+// to a generic line only if the model did not return one. CTA is always appended.
 function carouselCaption(spec, aud) {
-  var t = (spec && spec.topic) || "";
-  var lead = "Swipe through — " + (spec && spec.caption ? String(spec.caption).toLowerCase().replace(/[?.!]+$/,"") : "a few things that actually help") + ".";
-  var ask = "Save it for when you need it, and tell us below: does this sound like you?";
-  var cta = "Message us to find out more.";
-  var tags = (typeof toInstaCaption === "function") ? "" : "";
-  return lead + "\n\n" + ask + "\n\n" + cta;
+  var body = (spec && spec.postCaption && String(spec.postCaption).trim())
+    ? String(spec.postCaption).trim()
+    : ("Swipe through \u2014 a few things that genuinely help, from the gym floor. Save it for when you need it.");
+  return body + "\n\nMessage us to find out more.";
 }
 
 // Manual test: build one carousel now so the whole chain can be checked before auto-use.
@@ -7746,7 +7808,15 @@ function exportCSV(platform, skipAutoFix) {
     var thumbUrl = "";
     if (q.isCarousel && q.carouselUrls && q.carouselUrls.length) {
       // Multiple image URLs, comma-separated, => GHL publishes an IG/FB carousel.
-      imageUrl = q.carouselUrls.map(function(u){ return publicMediaUrl(u, false); }).join(", ");
+      // Routed through the app proxy (absolute URL) rather than Google's lh3 CDN:
+      // GHL previously stopped after 3 when fetching several lh3 images at once for
+      // one post. The proxy serves each as raw image bytes from our own domain, to
+      // test whether more than three now import.
+      imageUrl = q.carouselUrls.map(function(u){
+        var id = driveIdOf(u);
+        var lh3 = id ? ("https://lh3.googleusercontent.com/d/" + id + "=w2048") : u;
+        return "https://merry-flan-9e55eb.netlify.app/.netlify/functions/imgproxy?url=" + encodeURIComponent(lh3);
+      }).join(", ");
     } else {
     var rawUrl = q.mediaUrl || "";
     var isVid = !!q.mediaIsVideo;
