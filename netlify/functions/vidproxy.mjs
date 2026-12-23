@@ -17,6 +17,26 @@ export default async (req) => {
     const driveUrl = "https://drive.usercontent.google.com/download?id=" +
       encodeURIComponent(id) + "&export=download&confirm=t";
 
+    // GHL rejects the import if it can't read the file size, and Drive's download
+    // stream often omits Content-Length. Get the size up front: try a HEAD, then a
+    // Range probe (which returns Content-Range: bytes 0-0/<total>).
+    let contentLength = null;
+    try {
+      const head = await fetch(driveUrl, { method: "HEAD", redirect: "follow" });
+      contentLength = head.headers.get("content-length");
+    } catch (e) {}
+    if (!contentLength) {
+      try {
+        const probe = await fetch(driveUrl, { headers: { "Range": "bytes=0-0" }, redirect: "follow" });
+        const cr = probe.headers.get("content-range");   // e.g. "bytes 0-0/12345678"
+        if (cr && cr.indexOf("/") > -1) {
+          const total = cr.split("/").pop().trim();
+          if (total && total !== "*" && !isNaN(Number(total))) contentLength = total;
+        }
+        if (!contentLength) contentLength = probe.headers.get("content-length");
+      } catch (e) {}
+    }
+
     const upstream = await fetch(driveUrl, { redirect: "follow" });
     if (!upstream.ok || !upstream.body) {
       return new Response("upstream fetch failed: " + upstream.status, { status: 502 });
@@ -27,11 +47,9 @@ export default async (req) => {
       "Content-Disposition": 'inline; filename="reel.mp4"',
       "Cache-Control": "public, max-age=3600"
     };
-    // Pass the real length through when Drive provides it — some importers want it.
-    const cl = upstream.headers.get("content-length");
-    if (cl) headers["Content-Length"] = cl;
-    const ar = upstream.headers.get("accept-ranges");
-    if (ar) headers["Accept-Ranges"] = ar;
+    const cl = contentLength || upstream.headers.get("content-length");
+    if (cl && !isNaN(Number(cl))) headers["Content-Length"] = String(cl);
+    headers["Accept-Ranges"] = "bytes";
 
     return new Response(upstream.body, { status: 200, headers });
   } catch (e) {
