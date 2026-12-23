@@ -95,19 +95,30 @@ exports.handler = async function (event) {
     }
   }
 
-  // ── Import a video into GHL Media Storage from its URL ────────────────────
-  // Facebook's reel pipeline can't fetch a Google Drive link directly, but GHL
-  // CAN (that's why the CSV import works). So we have GHL pull the Drive video
-  // into its own storage (upload-from-URL, nothing transfers through here) and
-  // return a GHL-hosted URL that Facebook can then fetch for the reel.
+  // ── Import a video into GHL Media Storage by uploading the actual bytes ────
+  // Upload-from-URL fails: GHL either stores a Drive interstitial page or can't
+  // read the file size over a streamed link ("size NaN"). Instead we DOWNLOAD the
+  // clip from Drive here (we handle Drive's confirm step, so we get real video
+  // bytes) and POST the file itself to GHL — so GHL has the bytes AND the size,
+  // and returns a GHL-hosted URL Facebook can publish as a reel.
   if (action === "video") {
-    var fileUrl = body.fileUrl;
-    if (!fileUrl) return json(200, { ok: false, error: "No fileUrl supplied" });
+    var driveId = body.driveId || "";
+    var fileUrl = body.fileUrl || (driveId
+      ? ("https://drive.usercontent.google.com/download?id=" + encodeURIComponent(driveId) + "&export=download&confirm=t")
+      : "");
+    if (!fileUrl) return json(200, { ok: false, error: "No driveId/fileUrl supplied" });
+    var name = body.name || ("reel-" + Date.now() + ".mp4");
     try {
+      var vr = await fetch(fileUrl, { redirect: "follow" });
+      if (!vr.ok) return json(200, { ok: false, status: vr.status, error: "Could not fetch video from Drive (" + vr.status + ")" });
+      var ct = String(vr.headers.get("content-type") || "");
+      if (ct.indexOf("text/html") > -1) return json(200, { ok: false, error: "Drive returned a web page, not a video (file may not be shared publicly)" });
+      var ab = await vr.arrayBuffer();
+      if (!ab || !ab.byteLength) return json(200, { ok: false, error: "Fetched 0 bytes from Drive" });
       var form = new FormData();
-      form.append("hosted", "true");
-      form.append("fileUrl", fileUrl);
-      form.append("name", body.name || ("reel-" + Date.now() + ".mp4"));
+      form.append("hosted", "false");
+      form.append("name", name);
+      form.append("file", new Blob([ab], { type: "video/mp4" }), name);
       var mr = await fetch(BASE + "/medias/upload-file", {
         method: "POST",
         headers: { "Authorization": "Bearer " + GHL_KEY, "Version": "2021-07-28", "Accept": "application/json" },
@@ -123,7 +134,7 @@ exports.handler = async function (event) {
           detail: (md && (md.message || md.error)) || mtext.slice(0, 300)
         });
       }
-      return json(200, { ok: true, url: (md && md.url) || "", fileId: (md && md.fileId) || "" });
+      return json(200, { ok: true, url: (md && md.url) || "", fileId: (md && md.fileId) || "", bytes: ab.byteLength });
     } catch (e) {
       return json(200, { ok: false, error: "Video upload error: " + (e && e.message ? e.message : "unknown") });
     }
