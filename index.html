@@ -1345,10 +1345,13 @@ function publishDateContext(dateStr) {
   var d = new Date(dateStr + "T12:00:00");
   if (isNaN(d.getTime())) return "";
   var m = d.getMonth();
-  return " TIMING: this post publishes in " + MONTH_NAMES[m] + " (" + SEASON_OF[m] + ")." +
-    " If you refer to the time of year at all, it must be " + MONTH_NAMES[m] + " or " + SEASON_OF[m] +
-    ", never any other month or season. Most posts should not mention the time of year at all." +
-    " Never reference a month as a deadline, a start date or a promotion.";
+  var sb = seasonalBrief(dateStr);
+  var period = sb && sb.period ? sb.period : SEASON_OF[m];
+  return " TIMING: this post publishes in " + MONTH_NAMES[m] + " (" + SEASON_OF[m] + "), " + period + "." +
+    " Where it fits naturally, let the post feel like it belongs to this time of year rather than reading as generic all-year-round content — the dark evenings, the season, the mood of the moment can ground it and make it land harder." +
+    " But do NOT bolt a seasonal reference onto every post: only when it genuinely adds something. Many posts can still be evergreen." +
+    " Any time-of-year reference must be " + MONTH_NAMES[m] + " or " + SEASON_OF[m] + " and nothing else — never another month or season." +
+    " Never use the time of year as a deadline, start date, countdown or promotion, and never tie the season to weight, calories, appearance or 'getting ready' for anything.";
 }
 
 // Detect the time of year and return an on-brand brief for seasonal posts, so a
@@ -5622,10 +5625,22 @@ function doReportWeek() {
   var total = jobs.length, done = 0;
   document.getElementById("queueList").innerHTML = '<div class="empty"><div style="font-size:42px">&#x2B50;</div><p>Building your report week &mdash; 5 posts (2 reels, 1 carousel, 1 who-it\'s-for, 1 community)... <span id="progRW">0</span> of ' + total + ' done.</p></div>';
   function finish() {
+    // Holiday-aware: if Christmas Day or New Year's Day falls inside the 7-day
+    // window and nothing already lands on it, drop a post onto that exact date so
+    // the no-sell greeting fires (applyHolidayGreetings swaps in the fixed text —
+    // free, no generation). A holiday day collapses to the greeting alone.
+    var present = {}; queue.forEach(function(q){ if (q && q.date) present[q.date] = true; });
+    for (var off = 0; off < 7; off++) {
+      var hdate = dstr(off);
+      if (holidayGreeting(hdate) && !present[hdate]) {
+        queue.push({ id: nextQueueId(), type:"seasonal", aud:"everyone", date:hdate, time:"12:00", text:"", short:false, overlay:false });
+        present[hdate] = true;
+      }
+    }
     queue.sort(function(a,b){ return (a.date+a.time).localeCompare(b.date+b.time); });
     applyHolidayGreetings();
     renderQueue(); updateBadge(); releaseWakeLock();
-    showStatus("queueStatus", "Report week ready — " + total + " posts. Carousels are test-build quality; check one imports to High Level before you rely on it.", "success");
+    showStatus("queueStatus", "Report week ready. Carousels are test-build quality; check one imports to High Level before you rely on it.", "success");
     flushHistoryToStore(); processOverlayPosts();
   }
   var k = 0;
