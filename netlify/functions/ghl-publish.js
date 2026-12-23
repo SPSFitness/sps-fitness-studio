@@ -95,6 +95,40 @@ exports.handler = async function (event) {
     }
   }
 
+  // ── Import a video into GHL Media Storage from its URL ────────────────────
+  // Facebook's reel pipeline can't fetch a Google Drive link directly, but GHL
+  // CAN (that's why the CSV import works). So we have GHL pull the Drive video
+  // into its own storage (upload-from-URL, nothing transfers through here) and
+  // return a GHL-hosted URL that Facebook can then fetch for the reel.
+  if (action === "video") {
+    var fileUrl = body.fileUrl;
+    if (!fileUrl) return json(200, { ok: false, error: "No fileUrl supplied" });
+    try {
+      var form = new FormData();
+      form.append("hosted", "true");
+      form.append("fileUrl", fileUrl);
+      form.append("name", body.name || ("reel-" + Date.now() + ".mp4"));
+      var mr = await fetch(BASE + "/medias/upload-file", {
+        method: "POST",
+        headers: { "Authorization": "Bearer " + GHL_KEY, "Version": "2021-07-28", "Accept": "application/json" },
+        body: form
+      });
+      var mstatus = mr.status;
+      var mtext = await mr.text();
+      var md; try { md = JSON.parse(mtext); } catch (e) { md = null; }
+      if (!mr.ok) {
+        return json(200, {
+          ok: false, status: mstatus,
+          error: "Media upload failed (" + mstatus + ")" + (mstatus === 401 || mstatus === 403 ? " — the key likely needs the medias.write scope" : ""),
+          detail: (md && (md.message || md.error)) || mtext.slice(0, 300)
+        });
+      }
+      return json(200, { ok: true, url: (md && md.url) || "", fileId: (md && md.fileId) || "" });
+    } catch (e) {
+      return json(200, { ok: false, error: "Video upload error: " + (e && e.message ? e.message : "unknown") });
+    }
+  }
+
   // ── Create (schedule) one post ────────────────────────────────────────────
   if (action === "post") {
     try {
