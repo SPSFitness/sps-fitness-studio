@@ -35,7 +35,7 @@ exports.handler = async function (event) {
   // ── List connected social accounts ────────────────────────────────────────
   if (action === "accounts") {
     try {
-      var r = await fetch(BASE + "/social-media-posting/oauth/" + GHL_LOC + "/accounts", { headers: ghlHeaders });
+      var r = await fetch(BASE + "/social-media-posting/" + GHL_LOC + "/accounts", { headers: ghlHeaders });
       var status = r.status;
       var text = await r.text();
       if (!r.ok) {
