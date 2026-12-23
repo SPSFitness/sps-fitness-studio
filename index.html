@@ -277,6 +277,7 @@ textarea{min-height:120px;resize:vertical;line-height:1.75;}
         <button class="btn bp" style="flex:1;border-color:rgba(0,36,252,0.6)" onclick="doReportWeek()">&#x2B50; REPORT WEEK</button>
         <button class="btn bc" onclick="autoAssignPhotos(false)">&#x1F5BC; Add missing photos</button>
         <button class="btn bc" onclick="fillBatchGaps(7)">&#x21BB; Fill gaps</button>
+        <button class="btn bgreen" onclick="pushToGHL()">&#x1F680; Push to High Level</button>
         <button class="btn bgreen" onclick="exportBothCSV()">&#x2B07; Export both (FB + Insta)</button>
         <button class="btn bc" onclick="exportInstagramCSV()">&#x1F4F8; Instagram only</button>
         <button class="btn bc" onclick="exportCSV('facebook')">&#x1F310; Facebook only</button>
@@ -6563,8 +6564,6 @@ function renderCarouselSlide(slide, idx, total, photoEl) {
     ctx.textAlign="left";
 
     if(slide.type==="title"||slide.type==="cta"){
-      ctx.textBaseline="top"; ctx.font=hf(24); ctx.fillStyle=onPhoto?CYAN:BLUE;
-      shOn(); ctx.fillText(String(slide.kicker||"").toUpperCase(),M,M); shOff();
       var txt=slide.type==="cta"?slide.ctaTop:slide.title;
       var fit=fitHead(txt,maxW,4,112,60); ctx.font=hf(fit.size);
       var lh=fit.size*1.0, blockH=fit.lines.length*lh;
@@ -6699,6 +6698,111 @@ function testCarousel() {
 }
 
 /* ================= END CAROUSEL ENGINE ================= */
+
+/* ================= PUSH TO HIGH LEVEL (API) ================= */
+// Schedules the queue straight into GHL's Social Planner via /ghl-publish,
+// bypassing the CSV import and its 3-image carousel cap. FB and IG are posted as
+// separate calls so each keeps its own caption. Every post is run through the
+// SAME blocking-rules validator the CSV export uses: anything that fails the
+// grade is HELD BACK (never scheduled) and reported. Posts go in as SCHEDULED
+// (future-dated), so they can still be reviewed, edited or deleted in GHL.
+var GHL_PUBLISH_FN = "https://merry-flan-9e55eb.netlify.app/.netlify/functions/ghl-publish";
+
+function _ghlScheduleIso(dateStr, timeStr) {
+  // Queue times are Europe/London local; toISOString converts to UTC correctly
+  // (handling GMT/BST), which is what GHL expects for scheduleDate.
+  try { var d = new Date((dateStr || "") + "T" + (timeStr || "12:00") + ":00"); return isNaN(d.getTime()) ? null : d.toISOString(); }
+  catch (e) { return null; }
+}
+
+// Build {summary, media[]} for one queue item on one platform, reusing the same
+// caption and media-URL logic as the CSV export so the API output matches it.
+function _ghlPlatformPost(q, platform) {
+  var isInsta = (platform === "instagram");
+  var summary = q.isCarousel
+    ? (isInsta ? (q.instaText || q.text || "") : (q.text || ""))
+    : (isInsta ? (q.instaText || toInstaCaption(q.text, q.aud)) : (q.text || ""));
+  // Facebook call-to-action posts carry the Messenger link (never on IG, reels,
+  // community, carousels or holiday greetings) — mirrors the CSV export rule.
+  var CTA = { local: 1, whofor: 1, faq: 1, fromleads: 1, bodyblast: 1, value: 1 };
+  if (!isInsta && !q.isCarousel && CTA[q.type] && !/merry christmas|happy new year/i.test(summary)) {
+    summary = summary + "\n\nMessage us straight through here: m.me/spsfitness1";
+  }
+  var media = [];
+  if (q.isCarousel && q.carouselUrls && q.carouselUrls.length) {
+    media = q.carouselUrls.map(function (u) { return { url: publicMediaUrl(u, false), type: "image/jpeg" }; });
+  } else if (q.mediaIsVideo) {
+    var vu = publicVideoUrl(q.mediaUrl, q.mediaDriveId);
+    if (vu) media.push({ url: vu, type: "video/mp4" });
+  } else {
+    var iu = q.mediaUrl || (q.mediaDriveId ? ("https://lh3.googleusercontent.com/d/" + q.mediaDriveId + "=w2048") : "");
+    iu = iu ? publicMediaUrl(iu, false) : "";
+    if (iu) media.push({ url: iu, type: "image/jpeg" });
+  }
+  return { summary: summary, media: media };
+}
+
+async function _ghlCall(payload) {
+  try {
+    var r = await fetch(GHL_PUBLISH_FN, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    return await r.json();
+  } catch (e) { return { ok: false, error: "network: " + (e && e.message ? e.message : "unreachable") }; }
+}
+
+async function pushToGHL() {
+  if (!queue.length) { showStatus("queueStatus", "Queue is empty — nothing to push.", "error"); return; }
+  if (!confirm("Schedule all " + queue.length + " queued posts straight into High Level (Facebook + Instagram)?\n\nAnything that fails the content checks is held back, not pushed. They go in as SCHEDULED posts you can still review, edit or delete in GHL.")) return;
+  showStatus("queueStatus", "Connecting to High Level...", "info");
+  var acc = await _ghlCall({ action: "accounts" });
+  if (!acc || !acc.ok) {
+    showStatus("queueStatus", "High Level connection failed: " + ((acc && (acc.error + (acc.detail ? " — " + acc.detail : ""))) || "unknown") + ".", "error");
+    return;
+  }
+  var fbIds = acc.facebook || [], igIds = acc.instagram || [];
+  if (!fbIds.length && !igIds.length) {
+    showStatus("queueStatus", "No Facebook or Instagram account is connected in High Level's Social Planner. Connect them in GHL first.", "error");
+    return;
+  }
+  var posts = queue.slice().sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); });
+  var done = 0, failed = [], held = [];
+  for (var i = 0; i < posts.length; i++) {
+    var q = posts[i];
+    var sched = _ghlScheduleIso(q.date, q.time);
+    if (!sched) { failed.push((q.date || "?") + ": bad date/time"); continue; }
+    var mo = monthOfQueueItem(q);
+    // Facebook
+    if (fbIds.length) {
+      var fb = _ghlPlatformPost(q, "facebook");
+      var wFb = blockingWarnings(fb.summary, !!q.short, q.approved, mo, q.type);
+      if (wFb.length) {
+        held.push((q.date || "?") + " FB: " + wFb.slice(0, 2).join(", "));
+      } else if (fb.summary || fb.media.length) {
+        var r1 = await _ghlCall({ action: "post", accountIds: fbIds, summary: fb.summary, media: fb.media, scheduleDate: sched });
+        if (r1 && r1.ok) done++; else failed.push((q.date || "?") + " FB: " + ((r1 && (r1.detail || r1.error)) || "failed"));
+      }
+    }
+    // Instagram (requires media)
+    if (igIds.length) {
+      var ig = _ghlPlatformPost(q, "instagram");
+      var wIg = blockingWarnings(ig.summary, !!q.short, q.approved, mo, q.type);
+      if (!ig.media.length) {
+        held.push((q.date || "?") + " IG: no image/video");
+      } else if (wIg.length) {
+        held.push((q.date || "?") + " IG: " + wIg.slice(0, 2).join(", "));
+      } else {
+        var r2 = await _ghlCall({ action: "post", accountIds: igIds, summary: ig.summary, media: ig.media, scheduleDate: sched });
+        if (r2 && r2.ok) done++; else failed.push((q.date || "?") + " IG: " + ((r2 && (r2.detail || r2.error)) || "failed"));
+      }
+    }
+    showStatus("queueStatus", "Pushing to High Level... " + done + " scheduled" + (held.length ? ", " + held.length + " held" : "") + (failed.length ? ", " + failed.length + " failed" : ""), "info");
+  }
+  var msg = done + " posts scheduled in High Level.";
+  if (held.length) msg += "  " + held.length + " held back (failed the checks): " + held.slice(0, 4).join("  |  ") + (held.length > 4 ? "  …" : "");
+  if (failed.length) msg += "  " + failed.length + " errored: " + failed.slice(0, 3).join("  |  ");
+  showStatus("queueStatus", msg, (failed.length ? "error" : (held.length ? "info" : "success")));
+  if (held.length || failed.length) console.warn("GHL push — held:", held, "failed:", failed);
+}
+/* ================= END PUSH TO HIGH LEVEL ================= */
 
 function buildBatchPlan(days) {
   // Full 30-day plan — slice to needed length
