@@ -6628,24 +6628,22 @@ function buildCarouselImages(spec, cb) {
 // Generate the slide copy for a carousel via the API. cb(spec|null) where spec.slides
 // is the array renderCarouselSlide expects. Compliant SPS voice, never names a member.
 function generateCarouselSpec(topic, aud, cb) {
-  var sys = "You write a 4-slide Instagram carousel for SPS Fitness, a group personal training gym. Slide 1 is a hook, slides 2, 3 and 4 are three tips. Each tip must carry real, substantial value — not throwaway one-liners. Given a practical how-to topic, output JSON ONLY, no prose, in exactly this shape: {\"title\":\"\",\"sub\":\"\",\"tips\":[{\"head\":\"\",\"body\":\"\"},{\"head\":\"\",\"body\":\"\"},{\"head\":\"\",\"body\":\"\"}],\"post\":\"\"}. RULES: title is a short punchy hook, 2 to 6 words. sub is one line, max 14 words. EXACTLY three tips, each clearly distinct from the others and genuinely useful. Each tip head is 2 to 5 words, punchy and imperative. Each tip body is 2 to 3 short sentences, 30 to 55 words, concrete and practical — a real coaching point someone could act on, not a platitude. post is the caption for the actual post: 2 to 3 sentences in the coach's plain voice that set up what the carousel covers and why it matters, ending with ONE natural, specific engagement nudge that fits THIS topic (invite them to try it, or to say if it is something they find hard) — never a generic 'does this sound like you'. Voice throughout: blunt, warm, no hype, British English. Positioning is strength, capability and coaching, never aesthetics or weight loss. NEVER name or invent a specific member or put words in anyone's mouth. NEVER mention price, cost, what anything costs, session times, days of the week, or any clock time. Do not describe medical or physiological mechanisms, hormones, calories or studies; keep any health point to simple practical behaviour and defer to a GP where relevant. Do not name any town except, at most, Halesowen. Output ONLY the JSON object, nothing else.";
+  var sys = "You write a 3-slide Instagram carousel for SPS Fitness, a group personal training gym. Slide 1 is a hook, slides 2 and 3 are two tips. The carousel only has three slides, so the two tips must each carry real, substantial value — not throwaway one-liners. Given a practical how-to topic, output JSON ONLY, no prose, in exactly this shape: {\"title\":\"\",\"sub\":\"\",\"tips\":[{\"head\":\"\",\"body\":\"\"},{\"head\":\"\",\"body\":\"\"}],\"post\":\"\"}. RULES: title is a short punchy hook, 2 to 6 words. sub is one line, max 14 words. EXACTLY two tips, clearly distinct from each other and genuinely useful. Each tip head is 2 to 5 words, punchy and imperative. Each tip body is 2 to 3 short sentences, 30 to 55 words, concrete and practical — a real coaching point someone could act on, not a platitude. post is the caption for the actual post: 2 to 3 sentences in the coach's plain voice that set up what the carousel covers and why it matters, ending with ONE natural, specific engagement nudge that fits THIS topic (invite them to try it, or to say if it is something they find hard) — never a generic 'does this sound like you'. Voice throughout: blunt, warm, no hype, British English. Positioning is strength, capability and coaching, never aesthetics or weight loss. NEVER name or invent a specific member or put words in anyone's mouth. NEVER mention price, cost, what anything costs, session times, days of the week, or any clock time. Do not describe medical or physiological mechanisms, hormones, calories or studies; keep any health point to simple practical behaviour and defer to a GP where relevant. Do not name any town except, at most, Halesowen. Output ONLY the JSON object, nothing else.";
   callAPI(sys, "Topic: " + topic + ". Audience: " + aud + ".", function(err, text) {
     if (err || !text) { cb(null); return; }
     try {
       var m = text.match(/\{[\s\S]*\}/);
       if (!m) { cb(null); return; }
       var j = JSON.parse(m[0]);
-      if (!j.title || !j.tips || j.tips.length < 3) { cb(null); return; }
+      if (!j.title || !j.tips || j.tips.length < 2) { cb(null); return; }
       var kick = (/knee|shoulder|back|joint|hip/i.test(topic)) ? "Coaching" : (/warm|rep|set|lift|bar|weight|form/i.test(topic) ? "Training" : "SPS");
-      // Four slides: hook + three tips. GHL's CSV import previously stopped after
-      // three images when served off Google's lh3 CDN; the images are now routed
-      // through the app proxy on export to test whether the fourth imports. The
-      // call to action lives in the post caption.
+      // Three slides: hook + two tips. GHL's CSV import caps at three images per
+      // post (tested: 3 of 5 via lh3, 2 of 4 via proxy), so three is the reliable
+      // ceiling. The two tips are written meaty to carry the value. CTA in caption.
       var slides = [
         { type:"title", kicker:kick, title:String(j.title), sub:j.sub?String(j.sub):"" },
         { type:"point", num:"01", head:String(j.tips[0].head), body:String(j.tips[0].body) },
-        { type:"point", num:"02", head:String(j.tips[1].head), body:String(j.tips[1].body) },
-        { type:"point", num:"03", head:String(j.tips[2].head), body:String(j.tips[2].body) }
+        { type:"point", num:"02", head:String(j.tips[1].head), body:String(j.tips[1].body) }
       ];
       cb({ slides: slides, caption: j.title, postCaption: j.post ? String(j.post) : "", topic: topic });
     } catch(e) { console.error("carousel spec parse failed", e); cb(null); }
@@ -7808,15 +7806,10 @@ function exportCSV(platform, skipAutoFix) {
     var thumbUrl = "";
     if (q.isCarousel && q.carouselUrls && q.carouselUrls.length) {
       // Multiple image URLs, comma-separated, => GHL publishes an IG/FB carousel.
-      // Routed through the app proxy (absolute URL) rather than Google's lh3 CDN:
-      // GHL previously stopped after 3 when fetching several lh3 images at once for
-      // one post. The proxy serves each as raw image bytes from our own domain, to
-      // test whether more than three now import.
-      imageUrl = q.carouselUrls.map(function(u){
-        var id = driveIdOf(u);
-        var lh3 = id ? ("https://lh3.googleusercontent.com/d/" + id + "=w2048") : u;
-        return "https://merry-flan-9e55eb.netlify.app/.netlify/functions/imgproxy?url=" + encodeURIComponent(lh3);
-      }).join(", ");
+      // Served off Google's lh3 CDN: tested against the app proxy, lh3 imported
+      // more reliably (3 vs 2), so it is the format we keep. GHL caps the import
+      // at three images per post, which is why carousels are three slides.
+      imageUrl = q.carouselUrls.map(function(u){ return publicMediaUrl(u, false); }).join(", ");
     } else {
     var rawUrl = q.mediaUrl || "";
     var isVid = !!q.mediaIsVideo;
