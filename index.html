@@ -6761,7 +6761,9 @@ async function pushToGHL() {
   }
   var fbIds = acc.facebook || [], igIds = acc.instagram || [];
   if (!fbIds.length && !igIds.length) {
-    showStatus("queueStatus", "No Facebook or Instagram account is connected in High Level's Social Planner. Connect them in GHL first.", "error");
+    var dbg = acc.debug ? (" [shape: " + (acc.debug.rawKeys ? acc.debug.rawKeys.join(",") : "") + " — " + (acc.debug.sample || "") + "]") : "";
+    showStatus("queueStatus", "No Facebook or Instagram account found in High Level's Social Planner. Connect them in GHL, or send me this:" + dbg, "error");
+    console.warn("GHL accounts response:", acc);
     return;
   }
   var posts = queue.slice().sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); });
