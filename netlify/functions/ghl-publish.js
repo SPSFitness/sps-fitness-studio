@@ -70,9 +70,26 @@ exports.handler = async function (event) {
         if (plat.indexOf("facebook") > -1 || plat === "fb") fb.push(id);
         if (plat.indexOf("instagram") > -1 || plat === "ig") ig.push(id);
       });
+      // Creating a post also requires a userId (the GHL user it is attributed to).
+      // Try the accounts' own metadata first, then fall back to the users list.
+      var userId = "";
+      for (var ai = 0; ai < accts.length && !userId; ai++) {
+        var av = accts[ai];
+        userId = av.userId || av.createdBy || av.oauthUserId || (av.meta && av.meta.userId) || "";
+      }
+      if (!userId) {
+        try {
+          var ur = await fetch(BASE + "/users/?locationId=" + GHL_LOC, { headers: ghlHeaders });
+          if (ur.ok) {
+            var ud = await ur.json();
+            var users = (ud && (ud.users || ud.data)) || (Array.isArray(ud) ? ud : []);
+            if (users.length) userId = users[0].id || users[0]._id || "";
+          }
+        } catch (e) {}
+      }
       // If nothing matched, surface the raw response shape so we can see what GHL sent.
-      var dbg = (!all.length) ? { rawKeys: Object.keys(d || {}), sample: text.slice(0, 500) } : undefined;
-      return json(200, { ok: true, facebook: fb, instagram: ig, accounts: all, debug: dbg });
+      var dbg = (!all.length || !userId) ? { rawKeys: Object.keys(d || {}), sample: text.slice(0, 500), userIdFound: !!userId } : undefined;
+      return json(200, { ok: true, facebook: fb, instagram: ig, accounts: all, userId: userId, debug: dbg });
     } catch (e) {
       return json(200, { ok: false, error: "Accounts request error: " + (e && e.message ? e.message : "unknown") });
     }
@@ -88,8 +105,10 @@ exports.handler = async function (event) {
         summary: body.summary || "",
         media: Array.isArray(body.media) ? body.media : [],
         status: "scheduled",
-        scheduleDate: body.scheduleDate
+        scheduleDate: body.scheduleDate,
+        type: body.type || "post"
       };
+      if (body.userId) payload.userId = body.userId;
       if (body.followUpComment) payload.followUpComment = { message: body.followUpComment };
       var r = await fetch(BASE + "/social-media-posting/" + GHL_LOC + "/posts", {
         method: "POST", headers: ghlHeaders, body: JSON.stringify(payload)
