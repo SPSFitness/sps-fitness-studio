@@ -6766,6 +6766,12 @@ async function pushToGHL() {
     console.warn("GHL accounts response:", acc);
     return;
   }
+  var ghlUserId = acc.userId || "";
+  if (!ghlUserId) {
+    showStatus("queueStatus", "Connected to High Level, but it didn't return a user ID to attribute posts to (the key may need the users.readonly scope). Tell me and I'll sort it.", "error");
+    console.warn("GHL accounts response (no userId):", acc);
+    return;
+  }
   var posts = queue.slice().sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); });
   var done = 0, failed = [], held = [];
   for (var i = 0; i < posts.length; i++) {
@@ -6780,7 +6786,7 @@ async function pushToGHL() {
       if (wFb.length) {
         held.push((q.date || "?") + " FB: " + wFb.slice(0, 2).join(", "));
       } else if (fb.summary || fb.media.length) {
-        var r1 = await _ghlCall({ action: "post", accountIds: fbIds, summary: fb.summary, media: fb.media, scheduleDate: sched });
+        var r1 = await _ghlCall({ action: "post", accountIds: fbIds, summary: fb.summary, media: fb.media, scheduleDate: sched, type: (q.mediaIsVideo ? "reel" : "post"), userId: ghlUserId });
         if (r1 && r1.ok) done++; else failed.push((q.date || "?") + " FB: " + ((r1 && (r1.detail || r1.error)) || "failed"));
       }
     }
@@ -6793,7 +6799,7 @@ async function pushToGHL() {
       } else if (wIg.length) {
         held.push((q.date || "?") + " IG: " + wIg.slice(0, 2).join(", "));
       } else {
-        var r2 = await _ghlCall({ action: "post", accountIds: igIds, summary: ig.summary, media: ig.media, scheduleDate: sched });
+        var r2 = await _ghlCall({ action: "post", accountIds: igIds, summary: ig.summary, media: ig.media, scheduleDate: sched, type: (q.mediaIsVideo ? "reel" : "post"), userId: ghlUserId });
         if (r2 && r2.ok) done++; else failed.push((q.date || "?") + " IG: " + ((r2 && (r2.detail || r2.error)) || "failed"));
       }
     }
