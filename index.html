@@ -6627,22 +6627,23 @@ function buildCarouselImages(spec, cb) {
 // Generate the slide copy for a carousel via the API. cb(spec|null) where spec.slides
 // is the array renderCarouselSlide expects. Compliant SPS voice, never names a member.
 function generateCarouselSpec(topic, aud, cb) {
-  var sys = "You write a 3-slide Instagram carousel for SPS Fitness, a group personal training gym. Slide 1 is a hook, slides 2 and 3 are two tips. The carousel only has three slides, so the two tips must each carry real, substantial value — not throwaway one-liners. Given a practical how-to topic, output JSON ONLY, no prose, in exactly this shape: {\"title\":\"\",\"sub\":\"\",\"tips\":[{\"head\":\"\",\"body\":\"\"},{\"head\":\"\",\"body\":\"\"}],\"post\":\"\"}. RULES: title is a short punchy hook, 2 to 6 words. sub is one line, max 14 words. EXACTLY two tips, clearly distinct from each other and genuinely useful. Each tip head is 2 to 5 words, punchy and imperative. Each tip body is 2 to 3 short sentences, 30 to 55 words, concrete and practical — a real coaching point someone could act on, not a platitude. post is the caption for the actual post: 2 to 3 sentences in the coach's plain voice that set up what the carousel covers and why it matters, ending with ONE natural, specific engagement nudge that fits THIS topic (invite them to try it, or to say if it is something they find hard) — never a generic 'does this sound like you'. Voice throughout: blunt, warm, no hype, British English. Positioning is strength, capability and coaching, never aesthetics or weight loss. NEVER name or invent a specific member or put words in anyone's mouth. NEVER mention price, cost, what anything costs, session times, days of the week, or any clock time. Do not describe medical or physiological mechanisms, hormones, calories or studies; keep any health point to simple practical behaviour and defer to a GP where relevant. Do not name any town except, at most, Halesowen. Output ONLY the JSON object, nothing else.";
+  var sys = "You write a 5-slide Instagram carousel for SPS Fitness, a group personal training gym. Slide 1 is a hook, slides 2, 3 and 4 are three tips, slide 5 is a short call to action. Each tip must carry real, substantial value — not throwaway one-liners. Given a practical how-to topic, output JSON ONLY, no prose, in exactly this shape: {\"title\":\"\",\"sub\":\"\",\"tips\":[{\"head\":\"\",\"body\":\"\"},{\"head\":\"\",\"body\":\"\"},{\"head\":\"\",\"body\":\"\"}],\"cta\":\"\",\"post\":\"\"}. RULES: title is a short punchy hook, 2 to 6 words. sub is one line, max 14 words. EXACTLY three tips, clearly distinct from each other and genuinely useful. cta is a short question or nudge for the last slide, 2 to 6 words. Each tip head is 2 to 5 words, punchy and imperative. Each tip body is 2 to 3 short sentences, 30 to 55 words, concrete and practical — a real coaching point someone could act on, not a platitude. post is the caption for the actual post: 2 to 3 sentences in the coach's plain voice that set up what the carousel covers and why it matters, ending with ONE natural, specific engagement nudge that fits THIS topic (invite them to try it, or to say if it is something they find hard) — never a generic 'does this sound like you'. Voice throughout: blunt, warm, no hype, British English. Positioning is strength, capability and coaching, never aesthetics or weight loss. NEVER name or invent a specific member or put words in anyone's mouth. NEVER mention price, cost, what anything costs, session times, days of the week, or any clock time. Do not describe medical or physiological mechanisms, hormones, calories or studies; keep any health point to simple practical behaviour and defer to a GP where relevant. Do not name any town except, at most, Halesowen. Output ONLY the JSON object, nothing else.";
   callAPI(sys, "Topic: " + topic + ". Audience: " + aud + ".", function(err, text) {
     if (err || !text) { cb(null); return; }
     try {
       var m = text.match(/\{[\s\S]*\}/);
       if (!m) { cb(null); return; }
       var j = JSON.parse(m[0]);
-      if (!j.title || !j.tips || j.tips.length < 2) { cb(null); return; }
+      if (!j.title || !j.tips || j.tips.length < 3) { cb(null); return; }
       var kick = (/knee|shoulder|back|joint|hip/i.test(topic)) ? "Coaching" : (/warm|rep|set|lift|bar|weight|form/i.test(topic) ? "Training" : "SPS");
-      // Three slides: hook + two tips. GHL's CSV import caps at three images per
-      // post (tested: 3 of 5 via lh3, 2 of 4 via proxy), so three is the reliable
-      // ceiling. The two tips are written meaty to carry the value. CTA in caption.
+      // Five slides: hook + three tips + call to action. The API push has no CSV
+      // 3-image cap (Instagram allows up to 10), so carousels run full length.
       var slides = [
         { type:"title", kicker:kick, title:String(j.title), sub:j.sub?String(j.sub):"" },
         { type:"point", num:"01", head:String(j.tips[0].head), body:String(j.tips[0].body) },
-        { type:"point", num:"02", head:String(j.tips[1].head), body:String(j.tips[1].body) }
+        { type:"point", num:"02", head:String(j.tips[1].head), body:String(j.tips[1].body) },
+        { type:"point", num:"03", head:String(j.tips[2].head), body:String(j.tips[2].body) },
+        { type:"cta", kicker:"", ctaTop:j.cta?String(j.cta):"Want a hand with this?", ctaPill:"Message us to find out more" }
       ];
       cb({ slides: slides, caption: j.title, postCaption: j.post ? String(j.post) : "", topic: topic });
     } catch(e) { console.error("carousel spec parse failed", e); cb(null); }
@@ -6656,8 +6657,8 @@ function makeCarousel(topic, aud, when, cb) {
     showStatus("queueStatus", "Building a carousel on: " + topic + "...", "info");
     generateCarouselSpec(topic, aud, function(spec) {
       if (!spec) { showStatus("queueStatus", "Carousel copy failed to generate.", "error"); cb && cb(false); return; }
-      var p1 = findBestImage("evidence", aud);
-      spec.slides.forEach(function(s){ if (s.type==="title" && p1) s.photo = p1.id; });
+      var p1 = findBestImage("evidence", aud), p2 = findBestImage("evidence", aud);
+      spec.slides.forEach(function(s){ if (s.type==="title" && p1) s.photo = p1.id; if (s.type==="cta" && p2) s.photo = p2.id; });
       buildCarouselImages(spec, function(urls) {
         if (!urls || !urls.length) { showStatus("queueStatus", "Carousel images failed to build (check Drive connection).", "error"); cb && cb(false); return; }
         var cap = carouselCaption(spec, aud);
