@@ -6785,11 +6785,10 @@ async function pushToGHL() {
     var videoOverride = null;
     if (q.mediaIsVideo) {
       showStatus("queueStatus", "Importing reel video into High Level (" + (q.date || "") + ")...", "info");
-      // Serve the Drive video through the app's proxy as a direct .mp4 so GHL's
-      // media importer accepts it (it rejects a raw Google Drive download link).
+      // The function downloads this Drive clip and uploads the real bytes to GHL
+      // media storage (so GHL has the file and its size), then returns a GHL URL.
       var _vid = q.mediaDriveId || driveIdOf(q.mediaUrl || "");
-      var _proxied = "https://merry-flan-9e55eb.netlify.app/.netlify/functions/vidproxy/reel.mp4?id=" + encodeURIComponent(_vid);
-      var up = await _ghlCall({ action: "video", fileUrl: _proxied, name: "reel-" + (q.date || Date.now()) + ".mp4" });
+      var up = await _ghlCall({ action: "video", driveId: _vid, name: "reel-" + (q.date || Date.now()) + ".mp4" });
       if (up && up.ok && up.url) { videoOverride = up.url; }
       else { failed.push((q.date || "?") + " reel: video import failed" + ((up && (up.detail || up.error)) ? " — " + (up.detail || up.error) : "")); continue; }
     }
