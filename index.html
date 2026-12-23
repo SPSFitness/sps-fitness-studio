@@ -6504,28 +6504,28 @@ function renderCarouselSlide(slide, idx, total, photoEl) {
     ctx.textAlign="left";
 
     if(slide.type==="title"||slide.type==="cta"){
-      ctx.textBaseline="top"; ctx.font=hf(20); ctx.fillStyle=onPhoto?CYAN:BLUE;
+      ctx.textBaseline="top"; ctx.font=hf(24); ctx.fillStyle=onPhoto?CYAN:BLUE;
       shOn(); ctx.fillText(String(slide.kicker||"").toUpperCase(),M,M); shOff();
       var txt=slide.type==="cta"?slide.ctaTop:slide.title;
-      var fit=fitHead(txt,maxW,4,92,46); ctx.font=hf(fit.size);
+      var fit=fitHead(txt,maxW,4,112,60); ctx.font=hf(fit.size);
       var lh=fit.size*1.0, blockH=fit.lines.length*lh;
-      ctx.font=bf(22); var subLines=(slide.type==="title"&&slide.sub)?wrap(slide.sub,maxW):[];
-      var subH=subLines.length?(subLines.length*30+24):0, pillH=slide.type==="cta"?74:0;
+      ctx.font=bf(28); var subLines=(slide.type==="title"&&slide.sub)?wrap(slide.sub,maxW):[];
+      var subH=subLines.length?(subLines.length*38+24):0, pillH=slide.type==="cta"?74:0;
       var startY=H-150-blockH-subH-pillH;
       ctx.textBaseline="top"; ctx.font=hf(fit.size); ctx.fillStyle=WHITE;
       fit.lines.forEach(function(ln,i){ shOn(); ctx.fillText(ln,M,startY+i*lh); shOff(); });
       var y=startY+blockH+18;
-      if(subLines.length){ ctx.font=bf(22); ctx.fillStyle=onPhoto?"#dde4ea":MUTE; subLines.forEach(function(ln){ shOn(); ctx.fillText(ln,M,y); shOff(); y+=30; }); y+=6; }
-      if(slide.type==="cta"){ ctx.font=bf(20,800); var label=slide.ctaPill||"Message us to find out more"; var pw=ctx.measureText(label).width+52,ph=54,pr=ph/2;
+      if(subLines.length){ ctx.font=bf(28); ctx.fillStyle=onPhoto?"#dde4ea":MUTE; subLines.forEach(function(ln){ shOn(); ctx.fillText(ln,M,y); shOff(); y+=38; }); y+=6; }
+      if(slide.type==="cta"){ ctx.font=bf(22,800); var label=slide.ctaPill||"Message us to find out more"; var pw=ctx.measureText(label).width+56,ph=60,pr=ph/2;
         ctx.fillStyle=FILL; ctx.beginPath(); ctx.moveTo(M+pr,y); ctx.arcTo(M+pw,y,M+pw,y+ph,pr); ctx.arcTo(M+pw,y+ph,M,y+ph,pr); ctx.arcTo(M,y+ph,M,y,pr); ctx.arcTo(M,y,M+pw,y,pr); ctx.closePath(); ctx.fill();
-        ctx.fillStyle="#ffffff"; ctx.textBaseline="middle"; ctx.fillText(label,M+26,y+ph/2+1); }
+        ctx.fillStyle="#ffffff"; ctx.textBaseline="middle"; ctx.fillText(label,M+28,y+ph/2+1); }
     } else if(slide.type==="point"){
-      var fit2=fitHead(slide.head,maxW,3,58,34);
-      ctx.font=bf(23); var bodyLines=wrap(slide.body,maxW); var lh2=fit2.size*1.02;
-      var block=126+24+fit2.lines.length*lh2+22+bodyLines.length*32; var top=(H-block)/2-10;
+      var fit2=fitHead(slide.head,maxW,3,76,48);
+      ctx.font=bf(30); var bodyLines=wrap(slide.body,maxW); var lh2=fit2.size*1.02;
+      var block=126+24+fit2.lines.length*lh2+26+bodyLines.length*42; var top=(H-block)/2-10;
       ctx.textBaseline="top"; ctx.font=hf(126); ctx.fillStyle=BLUE; ctx.fillText(String(slide.num),M,top);
       var hy=top+126+24; ctx.font=hf(fit2.size); ctx.fillStyle=WHITE; fit2.lines.forEach(function(ln,i){ ctx.fillText(ln,M,hy+i*lh2); });
-      var by=hy+fit2.lines.length*lh2+22; ctx.font=bf(23); ctx.fillStyle="#aeb9c4"; bodyLines.forEach(function(ln){ ctx.fillText(ln,M,by); by+=32; });
+      var by=hy+fit2.lines.length*lh2+26; ctx.font=bf(30); ctx.fillStyle="#aeb9c4"; bodyLines.forEach(function(ln){ ctx.fillText(ln,M,by); by+=42; });
     }
 
     // footer: logo bottom-left + progress dots bottom-right
@@ -6569,21 +6569,22 @@ function buildCarouselImages(spec, cb) {
 // Generate the slide copy for a carousel via the API. cb(spec|null) where spec.slides
 // is the array renderCarouselSlide expects. Compliant SPS voice, never names a member.
 function generateCarouselSpec(topic, aud, cb) {
-  var sys = "You write a 5-slide Instagram carousel for SPS Fitness, a group personal training gym. Given a practical how-to topic, output JSON ONLY, no prose, in exactly this shape: {\"title\":\"\",\"sub\":\"\",\"tips\":[{\"head\":\"\",\"body\":\"\"},{\"head\":\"\",\"body\":\"\"},{\"head\":\"\",\"body\":\"\"}],\"cta\":\"\"}. RULES: title is a short punchy hook, 2 to 6 words. sub is one line, max 14 words. EXACTLY three tips. Each tip head is 2 to 5 words, punchy and imperative. Each tip body is ONE sentence, max 18 words, plain and concrete. cta is a short question for the last slide, 2 to 6 words. Voice: blunt, warm, no hype, British English. Positioning is strength, capability and coaching, never aesthetics or weight loss. NEVER name or invent a specific member or put words in anyone's mouth. NEVER mention price, cost, what anything costs, session times, days of the week, or any clock time. Do not describe medical or physiological mechanisms, hormones, calories or studies; keep any health point to simple practical behaviour and defer to a GP where relevant. Do not name any town except, at most, Halesowen. Output ONLY the JSON object, nothing else.";
+  var sys = "You write a 3-slide Instagram carousel for SPS Fitness, a group personal training gym. Slide 1 is a hook, slides 2 and 3 are two tips. Given a practical how-to topic, output JSON ONLY, no prose, in exactly this shape: {\"title\":\"\",\"sub\":\"\",\"tips\":[{\"head\":\"\",\"body\":\"\"},{\"head\":\"\",\"body\":\"\"}]}. RULES: title is a short punchy hook, 2 to 6 words. sub is one line, max 14 words. EXACTLY two tips, and each must be genuinely useful and distinct. Each tip head is 2 to 5 words, punchy and imperative. Each tip body is ONE sentence, max 18 words, plain and concrete. Voice: blunt, warm, no hype, British English. Positioning is strength, capability and coaching, never aesthetics or weight loss. NEVER name or invent a specific member or put words in anyone's mouth. NEVER mention price, cost, what anything costs, session times, days of the week, or any clock time. Do not describe medical or physiological mechanisms, hormones, calories or studies; keep any health point to simple practical behaviour and defer to a GP where relevant. Do not name any town except, at most, Halesowen. Output ONLY the JSON object, nothing else.";
   callAPI(sys, "Topic: " + topic + ". Audience: " + aud + ".", function(err, text) {
     if (err || !text) { cb(null); return; }
     try {
       var m = text.match(/\{[\s\S]*\}/);
       if (!m) { cb(null); return; }
       var j = JSON.parse(m[0]);
-      if (!j.title || !j.tips || j.tips.length < 3) { cb(null); return; }
+      if (!j.title || !j.tips || j.tips.length < 2) { cb(null); return; }
       var kick = (/knee|shoulder|back|joint|hip/i.test(topic)) ? "Coaching" : (/warm|rep|set|lift|bar|weight|form/i.test(topic) ? "Training" : "SPS");
+      // Three slides only: GHL's CSV import reliably pulls three images per post in
+      // order and drops the rest, so a carousel is hook + two tips. The call to
+      // action lives in the post caption.
       var slides = [
         { type:"title", kicker:kick, title:String(j.title), sub:j.sub?String(j.sub):"" },
         { type:"point", num:"01", head:String(j.tips[0].head), body:String(j.tips[0].body) },
-        { type:"point", num:"02", head:String(j.tips[1].head), body:String(j.tips[1].body) },
-        { type:"point", num:"03", head:String(j.tips[2].head), body:String(j.tips[2].body) },
-        { type:"cta", kicker:"Halesowen", ctaTop:j.cta?String(j.cta):"Want a hand with this?", ctaPill:"Message us to find out more" }
+        { type:"point", num:"02", head:String(j.tips[1].head), body:String(j.tips[1].body) }
       ];
       cb({ slides: slides, caption: j.title, topic: topic });
     } catch(e) { console.error("carousel spec parse failed", e); cb(null); }
@@ -6597,8 +6598,8 @@ function makeCarousel(topic, aud, when, cb) {
     showStatus("queueStatus", "Building a carousel on: " + topic + "...", "info");
     generateCarouselSpec(topic, aud, function(spec) {
       if (!spec) { showStatus("queueStatus", "Carousel copy failed to generate.", "error"); cb && cb(false); return; }
-      var p1 = findBestImage("evidence", aud), p2 = findBestImage("evidence", aud);
-      spec.slides.forEach(function(s){ if (s.type==="title" && p1) s.photo = p1.id; if (s.type==="cta" && p2) s.photo = p2.id; });
+      var p1 = findBestImage("evidence", aud);
+      spec.slides.forEach(function(s){ if (s.type==="title" && p1) s.photo = p1.id; });
       buildCarouselImages(spec, function(urls) {
         if (!urls || !urls.length) { showStatus("queueStatus", "Carousel images failed to build (check Drive connection).", "error"); cb && cb(false); return; }
         var cap = carouselCaption(spec, aud);
